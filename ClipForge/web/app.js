@@ -5,6 +5,23 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const app = $("#app");
 
+/* Adresses des fichiers servis par le PC (remplaçables pour un aperçu hors ligne) */
+const URLS = window.CF_URLS || {
+  style: (id) => `/api/styles/${id}.png`,
+  thumb: (jid, n, v) => `/api/projets/${jid}/clips/${n}/miniature${v ? `?v=${v}` : ""}`,
+  video: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?v=${v}`,
+  download: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?telecharger=1&v=${v}`,
+  zip: (jid) => `/api/projets/${jid}/zip`,
+  qr: () => `/api/qr.svg?ts=${Date.now()}`,
+};
+
+/* Stockage du navigateur : peut être bloqué (navigation privée) */
+const store = {
+  get(area, k) { try { return window[area].getItem(k); } catch { return null; } },
+  set(area, k, v) { try { window[area].setItem(k, v); } catch { /* ignore */ } },
+  del(area, k) { try { window[area].removeItem(k); } catch { /* ignore */ } },
+};
+
 const S = {
   info: null,
   opts: null,
@@ -104,7 +121,7 @@ async function boot() {
   }
   S.opts = { ...S.info.options };
   try {
-    const saved = JSON.parse(localStorage.getItem("cf_opts") || "null");
+    const saved = JSON.parse(store.get("localStorage", "cf_opts") || "null");
     if (saved && typeof saved === "object") Object.assign(S.opts, saved);
   } catch { /* stockage indisponible */ }
   if (S.info.sur_pc) $("#phoneBtn").classList.remove("hidden");
@@ -132,18 +149,18 @@ function updateHw() {
 }
 
 function saveOpts() {
-  try { localStorage.setItem("cf_opts", JSON.stringify(S.opts)); } catch { /* ignore */ }
+  store.set("localStorage", "cf_opts", JSON.stringify(S.opts));
 }
 
 /* ------------------------------------------------------------------ routage */
 function route() {
-  const h = location.hash.replace(/^#/, "") || "/";
+  const h = location.hash.replace(/^#\/?/, "");
   clearTimeout(S.timers.job);
   S.job = null; S.jobKey = "";
   let nav = "creer";
-  if (h.startsWith("/projet/")) { nav = "projets"; renderJob(decodeURIComponent(h.slice(8))); }
-  else if (h === "/projets") { nav = "projets"; renderJobs(); }
-  else if (h === "/reglages") { nav = "reglages"; renderSettings(); }
+  if (h.startsWith("projet-")) { nav = "projets"; renderJob(decodeURIComponent(h.slice(7))); }
+  else if (h === "projets") { nav = "projets"; renderJobs(); }
+  else if (h === "reglages") { nav = "reglages"; renderSettings(); }
   else renderCreate();
   S.route = h;
   $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
@@ -214,7 +231,7 @@ function renderCreate() {
       <section class="card">
         <div class="card-head"><span class="step">4</span><h2>Sous-titres animés</h2></div>
         <div class="choices styles" id="styles">
-          ${S.info.styles.map((st) => `<button type="button" class="choice style-choice ${o.style === st.id ? "on" : ""}" data-v="${st.id}" title="${esc(st.description)}"><img src="/api/styles/${st.id}.png" alt="Aperçu du style ${esc(st.nom)}" loading="lazy"><div class="t">${esc(st.nom)}</div></button>`).join("")}
+          ${S.info.styles.map((st) => `<button type="button" class="choice style-choice ${o.style === st.id ? "on" : ""}" data-v="${st.id}" title="${esc(st.description)}"><img src="${URLS.style(st.id)}" alt="Aperçu du style ${esc(st.nom)}" loading="lazy"><div class="t">${esc(st.nom)}</div></button>`).join("")}
         </div>
         <div class="stack" style="margin-top:14px">
           <div><h3 style="margin-bottom:8px">Couleur du mot prononcé</h3>
@@ -254,7 +271,7 @@ function renderCreate() {
               <label class="field"><span>Jusqu'à</span><input class="input" id="to" placeholder="ex. 1:20:00" value="${esc(o.fin)}" inputmode="numeric"></label>
             </div>
             <p class="small faint" style="margin:-4px 0 0">Pratique pour un long live : ClipForge ne traite que ce passage.</p>
-            <div class="toggles">${gemini ? toggle("gemini", "Améliorer avec Gemini", "Classement et titres affinés par l'IA (clé enregistrée)") : `<p class="small muted" style="margin:0">Option : ajoute une clé Gemini gratuite dans <a href="#/reglages">Réglages</a> pour affiner le choix des moments et les titres.</p>`}</div>
+            <div class="toggles">${gemini ? toggle("gemini", "Améliorer avec Gemini", "Classement et titres affinés par l'IA (clé enregistrée)") : `<p class="small muted" style="margin:0">Option : ajoute une clé Gemini gratuite dans <a href="#reglages">Réglages</a> pour affiner le choix des moments et les titres.</p>`}</div>
           </div>
         </details>
       </section>
@@ -266,8 +283,8 @@ function renderCreate() {
 
   renderFileZone();
   const links = $("#links");
-  links.value = sessionStorage.getItem("cf_links") || "";
-  links.addEventListener("input", () => sessionStorage.setItem("cf_links", links.value));
+  links.value = store.get("sessionStorage", "cf_links") || "";
+  links.addEventListener("input", () => store.set("sessionStorage", "cf_links", links.value));
   const paste = $("#pasteBtn");
   if (paste) paste.addEventListener("click", async () => {
     try { const t = await navigator.clipboard.readText(); links.value = (links.value.trim() ? links.value.trim() + "\n" : "") + t.trim(); links.dispatchEvent(new Event("input")); } catch { toast("Autorise l'accès au presse-papiers, ou colle avec un appui long.", "err"); }
@@ -297,7 +314,7 @@ function renderCreate() {
   document.ondrop = (e) => {
     e.preventDefault();
     const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f && S.route !== "/reglages") { S.file = f; if (location.hash.replace(/^#/, "") !== "/" && location.hash) location.hash = "#/"; else renderFileZone(); }
+    if (f && S.route !== "reglages") { S.file = f; if (S.route && S.route !== "creer") location.hash = "#creer"; else renderFileZone(); }
   };
   $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); } });
 }
@@ -344,11 +361,11 @@ async function launch() {
     if (links.length) {
       const r = await api("POST", "/api/projets", { liens: links, options: S.opts });
       if (r.refuses && r.refuses.length) toast(`${r.refuses.length} ligne(s) ignorée(s) : ce n'étaient pas des liens.`, "err");
-      $("#links").value = ""; sessionStorage.removeItem("cf_links");
+      $("#links").value = ""; store.del("sessionStorage", "cf_links");
       toast(r.projets.length > 1 ? `${r.projets.length} vidéos ajoutées à la file d'attente` : "C'est parti !", "ok");
-      location.hash = r.projets.length === 1 && !S.lastUploadId ? `#/projet/${r.projets[0].id}` : "#/projets";
+      location.hash = r.projets.length === 1 && !S.lastUploadId ? `#projet-${r.projets[0].id}` : "#projets";
     } else if (S.lastUploadId) {
-      location.hash = `#/projet/${S.lastUploadId}`;
+      location.hash = `#projet-${S.lastUploadId}`;
     }
     S.lastUploadId = null;
     pollJobs();
@@ -400,7 +417,7 @@ async function pollJobs() {
     S.jobs = r.projets;
     const active = S.jobs.filter((j) => j.etat === "en_cours" || j.etat === "attente").length;
     $$("[data-badge]").forEach((b) => { b.textContent = active; b.classList.toggle("hidden", !active); });
-    if (S.route === "/projets") drawJobs();
+    if (S.route === "projets") drawJobs();
     S.timers.jobs = setTimeout(pollJobs, active ? 2000 : 6000);
   } catch {
     S.timers.jobs = setTimeout(pollJobs, 5000);
@@ -408,7 +425,7 @@ async function pollJobs() {
 }
 
 function renderJobs() {
-  app.innerHTML = `<div class="row" style="margin-bottom:14px"><h1 class="grow" style="margin:0">Projets</h1><a class="btn btn-primary btn-sm" href="#/">${icon("plus")}Nouveau</a></div><div id="jobList"></div>`;
+  app.innerHTML = `<div class="row" style="margin-bottom:14px"><h1 class="grow" style="margin:0">Projets</h1><a class="btn btn-primary btn-sm" href="#creer">${icon("plus")}Nouveau</a></div><div id="jobList"></div>`;
   drawJobs();
   pollJobs();
 }
@@ -417,7 +434,7 @@ function drawJobs() {
   const list = $("#jobList");
   if (!list) return;
   if (!S.jobs.length) {
-    list.innerHTML = `<div class="empty"><div class="big">${icon("film")}</div><h2>Aucun projet pour l'instant</h2><p>Colle un lien de vidéo pour créer tes premiers clips.</p><a class="btn btn-primary" href="#/">${icon("plus")}Créer des clips</a></div>`;
+    list.innerHTML = `<div class="empty"><div class="big">${icon("film")}</div><h2>Aucun projet pour l'instant</h2><p>Colle un lien de vidéo pour créer tes premiers clips.</p><a class="btn btn-primary" href="#creer">${icon("plus")}Créer des clips</a></div>`;
     return;
   }
   list.innerHTML = `<div class="jobs">${S.jobs.map(jobCard).join("")}</div>`;
@@ -425,13 +442,13 @@ function drawJobs() {
 
 function jobCard(j) {
   const active = j.etat === "en_cours" || j.etat === "attente";
-  const thumb = j.miniature ? `style="background-image:url('/api/projets/${j.id}/clips/${parseInt(j.miniature.slice(5, 7), 10)}/miniature')"` : "";
+  const thumb = j.miniature ? `style="background-image:url('${URLS.thumb(j.id, parseInt(j.miniature.slice(5, 7), 10))}')"` : "";
   let line = "";
   if (j.etat === "en_cours") line = `<div class="progress"><i style="width:${(j.progression * 100).toFixed(1)}%"></i></div><div class="msg">${esc(STEP_NAMES[j.etape] || "")} · ${esc(j.message)}</div>`;
   else if (j.etat === "attente") line = `<div class="msg">${j.position ? `Position ${j.position} dans la file d'attente` : esc(j.message)}</div>`;
   else if (j.etat === "erreur") line = `<div class="err">${esc(j.erreur)}</div>`;
   else if (j.etat === "termine") line = `<div class="msg">${j.nb_clips} clips · meilleur score ${j.meilleur_score ?? "–"}</div>`;
-  return `<a class="job" href="#/projet/${j.id}">
+  return `<a class="job" href="#projet-${j.id}">
     <div class="thumb" ${thumb}>${j.miniature ? "" : icon(active ? "refresh" : "film")}</div>
     <div class="body">
       <div class="row" style="gap:8px"><span class="state ${j.etat}">${STATE_NAMES[j.etat] || j.etat}</span><span class="small faint">${dateFr(j.cree_le)}</span></div>
@@ -443,14 +460,14 @@ function jobCard(j) {
 
 /* ------------------------------------------------------------------ UN PROJET */
 async function renderJob(id) {
-  app.innerHTML = `<a class="back" href="#/projets">${icon("left")}Projets</a><div id="jobView"><div class="empty">Chargement…</div></div>`;
+  app.innerHTML = `<a class="back" href="#projets">${icon("left")}Projets</a><div id="jobView"><div class="empty">Chargement…</div></div>`;
   S.jobId = id;
   await loadJob(id, true);
 }
 
 async function loadJob(id, first = false) {
   clearTimeout(S.timers.job);
-  if (S.jobId !== id || !location.hash.startsWith("#/projet/")) return;
+  if (S.jobId !== id || !location.hash.replace(/^#\/?/, "").startsWith("projet-")) return;
   let job;
   try { job = await api("GET", `/api/projets/${encodeURIComponent(id)}`); } catch (e) {
     if (first) $("#jobView").innerHTML = `<div class="empty"><h2>Projet introuvable</h2><p>${esc(e.message)}</p></div>`;
@@ -489,7 +506,7 @@ function drawJob(job) {
     ${job.etat === "erreur" ? `<div class="note err">${icon("x")}<div><b>Ça n'a pas marché.</b><br>${esc(job.erreur)}</div></div>` : ""}
     ${(job.notes || []).map((n) => `<div class="note">${icon("spark")}<div>${esc(n)}</div></div>`).join("")}
     ${!active ? `<div class="proj-actions">
-        ${ready ? `<a class="btn btn-primary" href="/api/projets/${job.id}/zip">${icon("download")}Tout télécharger (${ready})</a>` : ""}
+        ${ready ? `<a class="btn btn-primary" href="${URLS.zip(job.id)}">${icon("download")}Tout télécharger (${ready})</a>` : ""}
         ${job.source_dispo && job.clips.length ? `<button class="btn" data-act="regen" type="button">${icon("wand")}Refaire la sélection</button>` : ""}
         ${job.etat === "erreur" || job.etat === "annule" ? `<button class="btn" data-act="retry" type="button">${icon("refresh")}Réessayer</button>` : ""}
         ${S.info.sur_pc ? `<button class="btn" data-act="folder" type="button">${icon("folder")}Ouvrir le dossier</button>` : ""}
@@ -504,7 +521,7 @@ function drawJob(job) {
 
 function clipCard(job, c, i) {
   const ready = c.etat === "pret";
-  const poster = ready ? `style="background-image:url('/api/projets/${job.id}/clips/${c.n}/miniature?v=${c.version}')"` : "";
+  const poster = ready ? `style="background-image:url('${URLS.thumb(job.id, c.n, c.version)}')"` : "";
   let busy = "";
   if (c.etat === "rendu") busy = `<div class="busy"><div><div class="ring" style="--v:${Math.round((c.progression || 0) * 100)}" data-l="${Math.round((c.progression || 0) * 100)}%"></div>Création…</div></div>`;
   else if (c.etat === "attente") busy = `<div class="busy"><div>${icon("refresh")}<br>En attente</div></div>`;
@@ -535,7 +552,7 @@ async function jobAction(act) {
       if (!confirm("Supprimer ce projet et tous ses clips ?")) return;
       await api("DELETE", `/api/projets/${job.id}`);
       toast("Projet supprimé", "ok");
-      location.hash = "#/projets";
+      location.hash = "#projets";
       pollJobs();
       return;
     }
@@ -589,7 +606,7 @@ function drawClipSheet() {
     <div>
       <div class="player" id="player">${playerInner(job, c)}</div>
       <div class="grid-2" style="margin-top:10px">
-        <a class="btn btn-primary ${c.etat === "pret" ? "" : "hidden"}" id="dlBtn" href="/api/projets/${job.id}/clips/${c.n}/video?telecharger=1&v=${c.version}" download>${icon("download")}Télécharger</a>
+        <a class="btn btn-primary ${c.etat === "pret" ? "" : "hidden"}" id="dlBtn" href="${URLS.download(job.id, c.n, c.version)}" download>${icon("download")}Télécharger</a>
         <button class="btn" type="button" id="copyAll">${icon("copy")}Copier le texte</button>
       </div>
       <p class="small faint" style="text-align:center;margin:8px 0 0">Sur iPhone : ouvre la vidéo, puis Partager → Enregistrer la vidéo.</p>
@@ -648,7 +665,7 @@ function drawClipSheet() {
 }
 
 function playerInner(job, c) {
-  if (c.etat === "pret") return `<video controls playsinline preload="metadata" poster="/api/projets/${job.id}/clips/${c.n}/miniature?v=${c.version}" src="/api/projets/${job.id}/clips/${c.n}/video?v=${c.version}"></video>`;
+  if (c.etat === "pret") return `<video controls playsinline preload="metadata" poster="${URLS.thumb(job.id, c.n, c.version)}" src="${URLS.video(job.id, c.n, c.version)}"></video>`;
   if (c.etat === "erreur") return `<div class="busy" style="color:#fca5a5">${esc(c.note || "Ce clip n'a pas pu être créé.")}</div>`;
   const p = Math.round((c.progression || 0) * 100);
   return `<div class="busy"><div><div class="ring" style="--v:${p}" data-l="${p}%"></div>${c.etat === "rendu" ? "Création du clip…" : "En attente…"}</div></div>`;
@@ -663,7 +680,7 @@ function refreshClipSheet() {
     S.sheet.version = c.version; S.sheet.etat = c.etat;
     if (changed || c.etat === "rendu") $("#player").innerHTML = playerInner(S.job, c);
     const dl = $("#dlBtn");
-    if (dl) { dl.classList.toggle("hidden", c.etat !== "pret"); dl.href = `/api/projets/${S.job.id}/clips/${c.n}/video?telecharger=1&v=${c.version}`; }
+    if (dl) { dl.classList.toggle("hidden", c.etat !== "pret"); dl.href = URLS.download(S.job.id, c.n, c.version); }
     if (changed && c.etat === "pret") toast("Clip mis à jour", "ok");
   }
 }
@@ -731,7 +748,7 @@ function drawPhoneSheet() {
   const u = S.info.urls;
   const sh = $("#sheet");
   sh.innerHTML = `${sheetBar("Ouvrir sur ton téléphone")}
-    ${u.telephone ? `<div class="qr"><img src="/api/qr.svg?ts=${Date.now()}" alt="QR code pour ouvrir ClipForge sur le téléphone"></div>
+    ${u.telephone ? `<div class="qr"><img src="${URLS.qr()}" alt="QR code pour ouvrir ClipForge sur le téléphone"></div>
     <ol class="muted" style="padding-left:20px;line-height:1.7">
       <li>Connecte ton téléphone au <b>même Wi-Fi</b> que ce PC.</li>
       <li>Ouvre l'appareil photo et <b>scanne le QR code</b>.</li>
@@ -778,7 +795,7 @@ async function renderSettings() {
         </dl>
         ${hw.cuda || (hw.encoder && hw.encoder !== "libx264") ? "" : `<p class="small faint" style="margin:12px 0 0">Aucune carte graphique compatible trouvée : tout fonctionne sur le processeur, juste plus lentement. Astuce : choisis la transcription « Rapide ».</p>`}
       </section>
-      ${S.info.sur_pc ? `<section class="card"><h2 style="margin-bottom:6px">Sur ton téléphone</h2><p class="muted small" style="margin:0 0 6px">Scanne ce QR code avec ton téléphone connecté au même Wi-Fi.</p><div class="qr" style="width:200px"><img src="/api/qr.svg" alt="QR code d'accès"></div></section>` : ""}
+      ${S.info.sur_pc ? `<section class="card"><h2 style="margin-bottom:6px">Sur ton téléphone</h2><p class="muted small" style="margin:0 0 6px">Scanne ce QR code avec ton téléphone connecté au même Wi-Fi.</p><div class="qr" style="width:200px"><img src="${URLS.qr()}" alt="QR code d'accès"></div></section>` : ""}
     </div>
   </div>`;
   $("#gSave").addEventListener("click", async () => {
