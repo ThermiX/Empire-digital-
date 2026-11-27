@@ -30,8 +30,47 @@ def _js_runtimes() -> dict:
     return {"deno": {}}
 
 
+def best_thumbnail(info: dict) -> str:
+    """Vignette la plus grande en 16:9 (pour l'afficher dans l'interface)."""
+    thumbs = [t for t in (info.get("thumbnails") or []) if t.get("url")]
+    wide = [t for t in thumbs if (t.get("width") or 0) >= 480]
+    if wide:
+        return max(wide, key=lambda t: (t.get("width") or 0)).get("url", "")
+    return info.get("thumbnail") or (thumbs[-1]["url"] if thumbs else "")
+
+
+def quick_info(url: str) -> dict:
+    """Titre, vignette et durée d'un lien, sans télécharger la vidéo (aperçu avant de lancer)."""
+    import yt_dlp
+    from yt_dlp.utils import DownloadError
+
+    settings = config.load_settings()
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
+            "js_runtimes": _js_runtimes(), "extract_flat": "in_playlist"}
+    if settings.get("cookies_navigateur"):
+        opts["cookiesfrombrowser"] = (settings["cookies_navigateur"],)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False, process=False)
+    except DownloadError as exc:
+        raise RuntimeError(explain_error(str(exc))) from exc
+    if not info:
+        raise RuntimeError("Aucune vidéo trouvée à ce lien.")
+    if info.get("_type") == "playlist":
+        raise RuntimeError("C'est une playlist : colle le lien d'une seule vidéo.")
+    return {
+        "titre": info.get("title") or "Vidéo",
+        "auteur": info.get("uploader") or info.get("channel") or "",
+        "duree": info.get("duration") or 0,
+        "miniature": best_thumbnail(info),
+        "site": info.get("extractor_key") or "",
+        "direct": bool(info.get("is_live")),
+    }
+
+
 def download(url: str, out_dir: Path, quality: str, progress: Callable[[float, str], None],
-             cancel: threading.Event, start: float | None = None, end: float | None = None) -> dict:
+             cancel: threading.Event, start: float | None = None, end: float | None = None,
+             on_info: Callable[[dict], None] | None = None) -> dict:
     """Télécharge la vidéo dans out_dir/source.mp4. Renvoie titre, auteur, chemin."""
     import yt_dlp
     from yt_dlp.utils import DownloadError
@@ -108,6 +147,10 @@ def download(url: str, out_dir: Path, quality: str, progress: Callable[[float, s
             if info.get("is_live"):
                 raise RuntimeError("Ce live est encore en cours. Attends la fin du live (la rediffusion) puis réessaie.")
             state["phases"] = len(info.get("requested_formats") or []) or 1
+            if on_info is not None:  # la vidéo s'affiche dans l'interface avant la fin du téléchargement
+                on_info({"titre": info.get("title") or "Vidéo",
+                         "auteur": info.get("uploader") or info.get("channel") or "",
+                         "duree": info.get("duration") or 0, "miniature": best_thumbnail(info)})
             info = ydl.process_ie_result(info, download=True)
     except media.Cancelled:
         raise
@@ -128,6 +171,7 @@ def download(url: str, out_dir: Path, quality: str, progress: Callable[[float, s
         "webpage_url": info.get("webpage_url") or url,
         "extractor": info.get("extractor_key") or "",
         "heatmap": info.get("heatmap") or None,
+        "miniature": best_thumbnail(info),
     }
 
 

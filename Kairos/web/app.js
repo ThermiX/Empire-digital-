@@ -12,6 +12,7 @@ const URLS = window.KAIROS_URLS || {
   video: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?v=${v}`,
   download: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?telecharger=1&v=${v}`,
   zip: (jid) => `/api/projets/${jid}/zip`,
+  source: (jid) => `/api/projets/${jid}/source`,
   qr: () => `/api/qr.svg?ts=${Date.now()}`,
 };
 
@@ -220,6 +221,7 @@ function renderCreate() {
         ${canPaste ? `<button class="btn" type="button" id="pasteBtn">${icon("copy")}Coller le lien</button>` : ""}
         <button class="btn" type="button" id="pickFile">${icon("upload")}Importer une vidéo</button>
       </div>
+      <div id="linkPreview"></div>
       <div id="fileZone"></div>
       <p class="hint" style="margin-top:8px">YouTube, TikTok, Twitch, Kick, X… Un lien par ligne pour mettre plusieurs vidéos en file d'attente.</p>
       <input type="file" id="fileInput" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.ts,.flv" class="sr">
@@ -239,9 +241,10 @@ function renderCreate() {
   const links = $("#links");
   links.value = store.get("sessionStorage", "cf_links") || "";
   const grow = () => { links.style.height = "auto"; links.style.height = Math.min(160, links.scrollHeight) + "px"; };
-  links.addEventListener("input", () => { store.set("sessionStorage", "cf_links", links.value); grow(); recap(); });
+  links.addEventListener("input", () => { store.set("sessionStorage", "cf_links", links.value); grow(); recap(); previewLink(); });
   links.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && links.value.trim() && !links.value.includes("\n")) { e.preventDefault(); launch(); } });
   grow();
+  previewLink();
   const paste = $("#pasteBtn");
   if (paste) paste.addEventListener("click", async () => {
     try {
@@ -265,6 +268,48 @@ function renderCreate() {
     if (S.route && S.route !== "creer") location.hash = "#creer"; else { renderFileZone(); recap(); }
   };
   recap();
+}
+
+/* Dès qu'un lien est collé : vignette, titre et durée de la vidéo */
+function previewLink() {
+  clearTimeout(S.timers.link);
+  const box = $("#linkPreview");
+  if (!box) return;
+  const items = $("#links").value.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+  if (!items.length) { box.innerHTML = ""; return; }
+  if (items.length > 1) {
+    box.innerHTML = `<div class="link-card multi">${icon("layers")}<span>${items.length} liens : les vidéos seront découpées l'une après l'autre.</span></div>`;
+    return;
+  }
+  const url = items[0];
+  if (!/^(https?:\/\/|www\.)\S+\.\S+/i.test(url)) { box.innerHTML = ""; return; }
+  if (S.linkInfo && S.linkInfo.url === url) { drawLinkCard(S.linkInfo); return; }
+  box.innerHTML = `<div class="link-card loading"><div class="thumb"></div><div class="meta"><div class="s">Recherche de la vidéo…</div><div class="bar indet" style="margin-top:8px"><i></i></div></div></div>`;
+  S.timers.link = setTimeout(async () => {
+    try {
+      const info = await api("GET", "/api/lien?url=" + encodeURIComponent(url));
+      S.linkInfo = { url, ...info };
+    } catch (e) {
+      S.linkInfo = { url, erreur: e.message };
+    }
+    if ($("#links") && $("#links").value.trim() === url) drawLinkCard(S.linkInfo);
+  }, 450);
+}
+
+function drawLinkCard(info) {
+  const box = $("#linkPreview");
+  if (!box) return;
+  if (info.erreur) {
+    box.innerHTML = `<div class="notice err" style="margin-top:10px">${icon("alert")}<div>${esc(info.erreur)}</div></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="link-card">
+    <div class="thumb" ${info.miniature ? `style="background-image:url('${esc(info.miniature)}')"` : ""}>${info.duree ? `<span class="tc">${tc(info.duree)}</span>` : ""}</div>
+    <div class="meta">
+      <div class="t">${esc(info.titre)}</div>
+      <div class="s">${esc(info.auteur || "")}${info.auteur && info.site ? " · " : ""}${esc(info.site || "")}</div>
+      ${info.direct ? `<div class="warn">${icon("alert")}Live en cours : attends la fin du live.</div>` : `<div class="ok">${icon("check")}Vidéo trouvée · prête à être découpée</div>`}
+    </div></div>`;
 }
 
 const styleName = (id) => (S.info.styles.find((s) => s.id === id) || {}).nom || id;
@@ -578,7 +623,7 @@ async function loadJob(id, first = false) {
   if (S.jobId !== id) return;
   S.job = job;
   const key = JSON.stringify([job.etat, job.etape, Math.round(job.progression * 200), job.message, job.erreur, job.notes, job.position,
-    job.source_dispo, job.titre, (job.energie || []).length,
+    job.source_dispo, job.titre, job.miniature_source, (job.energie || []).length,
     job.clips.map((c) => [c.n, c.etat, Math.round((c.progression || 0) * 20), c.version, c.titre, c.score, c.note])]);
   if (key !== S.jobKey) { S.jobKey = key; drawJob(job); }
   if (S.sheet && S.sheet.type === "clip") refreshClipSheet();
@@ -609,6 +654,7 @@ function drawJob(job) {
   if (ready && !active) bits.push(`<a class="btn" href="${URLS.zip(job.id)}">${icon("download")}Tout (.zip)</a>`);
   if (active) bits.push(`<button class="btn" type="button" data-act="cancel">${icon("x")}Annuler</button>`);
   else bits.push(menuBtn);
+  const keepVid = $("#srcVideo"); // la vidéo source continue de jouer pendant les mises à jour
   v.innerHTML = `
     <div class="page-head">
       <div class="grow">
@@ -625,15 +671,16 @@ function drawJob(job) {
       </div>
     </div>
     <div class="stack">
+      ${sourcePanel(job)}
       ${active ? queuePanel(job) : ""}
       ${job.etat === "erreur" ? `<div class="notice err">${icon("alert")}<div><b>Le projet a échoué.</b> ${esc(job.erreur)}</div></div>` : ""}
       ${(job.notes || []).map((n) => `<div class="notice">${icon("info")}<div>${esc(n)}</div></div>`).join("")}
-      ${job.clips.length ? timelinePanel(job) : ""}
       ${job.clips.length ? `<div class="row" style="margin-top:6px"><h2 class="grow">Clips</h2><span class="label">Classés par score viral</span></div>
         <div class="clips">${job.clips.map((c, i) => clipCard(job, c, i)).join("")}</div>` : ""}
     </div>
     ${bits.length ? `<div class="jobbar">${bits.join("")}</div>` : ""}`;
   app.classList.toggle("has-jobbar", bits.length > 0);
+  mountSource(job, keepVid);
   $$("[data-act]", v).forEach((b) => b.addEventListener("click", (e) => jobAction(b.dataset.act, e)));
   $$(".clip", v).forEach((el) => {
     const n = +el.dataset.n;
@@ -645,7 +692,7 @@ function drawJob(job) {
       el.addEventListener("mouseleave", () => hoverPlay(el, false));
     }
   });
-  $$(".tl-seg", v).forEach((b) => b.addEventListener("click", () => openClip(+b.dataset.n)));
+  $$(".tl-seg", v).forEach((b) => b.addEventListener("click", () => seekSource(+b.dataset.n)));
 }
 
 function hoverPlay(el, on) {
@@ -676,7 +723,54 @@ function queuePanel(job) {
   </section>`;
 }
 
-function timelinePanel(job) {
+function sourcePanel(job) {
+  const ready = job.source_dispo;
+  const thumb = job.miniature_source || "";
+  if (!ready && !thumb) return job.clips.length ? timelinePanel(job, false) : "";
+  const dl = job.etape === "telechargement" && job.etat === "en_cours";
+  const media = ready
+    ? `<div id="srcSlot"></div>`
+    : `<div class="src-wait" ${thumb ? `style="background-image:url('${esc(thumb)}')"` : ""}><div class="ov">${dl ? `Téléchargement ${Math.round((job.etape_progression || 0) * 100)} %` : "En attente…"}</div></div>`;
+  return `<section class="panel source-panel">
+    <div class="panel-head"><h2 class="grow">Vidéo source</h2>${job.duree ? `<span class="label">${tc(job.duree)}</span>` : ""}</div>
+    <div class="src-player">${media}</div>
+    ${job.clips.length || (job.energie || []).length ? timelinePanel(job, true) : ""}
+  </section>`;
+}
+
+function mountSource(job, keepVid) {
+  const slot = $("#srcSlot");
+  if (!slot) return;
+  const url = URLS.source(job.id);
+  let vid = keepVid && keepVid.dataset.src === url ? keepVid : null;
+  if (!vid) {
+    vid = document.createElement("video");
+    vid.id = "srcVideo"; vid.controls = true; vid.playsInline = true; vid.preload = "metadata";
+    vid.dataset.src = url; vid.src = url;
+    if (job.miniature_source) vid.poster = job.miniature_source;
+  }
+  slot.replaceWith(vid);
+  vid.ontimeupdate = () => {
+    const ph = $("#tlPlayhead");
+    if (!ph || !S.job) return;
+    const total = S.job.duree_analyse || S.job.duree || 1;
+    const off = S.job.clips.length ? offsetOf(S.job.clips[0]) : 0;
+    ph.style.left = Math.max(0, Math.min(100, ((vid.currentTime - off) / total) * 100)) + "%";
+    ph.classList.remove("hidden");
+  };
+}
+
+function seekSource(n) {
+  const c = S.job && S.job.clips.find((x) => x.n === n);
+  const vid = $("#srcVideo");
+  if (!c) return;
+  if (!vid) { openClip(n); return; }
+  vid.currentTime = c.debut + offsetOf(c);
+  vid.play().catch(() => {});
+  if (isPhone()) vid.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function timelinePanel(job, inner = false) {
   const total = job.duree_analyse || Math.max(job.duree || 0, ...job.clips.map((c) => c.fin)) || 1;
   const off = job.clips.length ? offsetOf(job.clips[0]) : 0;
   const wave = job.energie || [];
@@ -697,13 +791,14 @@ function timelinePanel(job) {
   const ticks = [];
   for (let t = 0; t <= total - step * 0.35; t += step) ticks.push(t);
   const axis = ticks.map((t) => `<span style="left:${(t / total) * 100}%">${tc(t + off)}</span>`).join("") + `<span style="left:100%">${tc(total + off)}</span>`;
-  return `<section class="panel">
-    <div class="panel-head"><h2 class="grow">Vidéo source</h2><div class="tl-legend hide-sm"><span><i style="background:var(--wave)"></i>Volume</span>${rv ? `<span><i style="background:var(--info)"></i>Les plus revus (YouTube)</span>` : ""}<span><i style="background:var(--accent)"></i>Clip retenu</span></div></div>
-    <div class="timeline">
-      <div class="tl-track">${n ? `<svg class="wave" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>` : ""}${curve}${segs}</div>
+  const legend = `<div class="tl-legend"><span><i style="background:var(--wave)"></i>Volume</span>${rv ? `<span><i style="background:var(--info)"></i>Les plus revus (YouTube)</span>` : ""}<span><i style="background:var(--accent)"></i>Passage découpé</span></div>`;
+  const body = `<div class="timeline">
+      <div class="tl-track">${n ? `<svg class="wave" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>` : ""}${curve}${segs}<span class="tl-playhead hidden" id="tlPlayhead"></span></div>
       <div class="tl-axis">${axis}</div>
-    </div>
-  </section>`;
+      ${legend}
+    </div>`;
+  if (inner) return body;
+  return `<section class="panel"><div class="panel-head"><h2 class="grow">Vidéo source</h2></div>${body}</section>`;
 }
 
 function clipCard(job, c, i) {

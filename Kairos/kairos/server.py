@@ -413,6 +413,38 @@ def _clip_file(jid: str, n: int, kind: str) -> tuple[Path, dict, dict]:
     return path, clip, job
 
 
+@app.get("/api/lien")
+async def link_info(url: str):
+    """Aperçu d'un lien avant de lancer : titre, vignette, durée."""
+    url = download.normalize_url(url)
+    if not download.is_url(url):
+        raise HTTPException(400, "Ce n'est pas un lien valide.")
+    cache = STATE.setdefault("liens", {})
+    if url not in cache:
+        try:
+            cache[url] = await _in_thread(download.quick_info, url)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(400, str(exc)[:300])
+    return cache[url]
+
+
+VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+               ".mkv": "video/x-matroska"}
+
+
+@app.get("/api/projets/{jid}/source")
+def source_video(jid: str):
+    """La vidéo d'origine, pour la regarder dans l'interface (lecture par morceaux)."""
+    job = manager().jobs.get(jid)
+    if not job:
+        raise HTTPException(404, "Projet introuvable.")
+    path = job.get("source", {}).get("chemin")
+    if not path or not Path(path).exists():
+        raise HTTPException(404, "La vidéo n'est pas encore téléchargée.")
+    media_type = VIDEO_TYPES.get(Path(path).suffix.lower(), "video/mp4")
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/api/projets/{jid}/clips/{n}/video")
 def clip_video(jid: str, n: int, telecharger: int = 0):
     path, clip, _ = _clip_file(jid, n, "fichier")

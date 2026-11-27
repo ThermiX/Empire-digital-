@@ -214,7 +214,16 @@ def _source(jm, jid, job, d: Path, opts, rep: Reporter, cancel) -> tuple[str, fl
         def prog(frac, msg):
             rep.step("telechargement", frac, msg)
 
-        res = download.download(url, d, opts["qualite"], prog, cancel, start, end)
+        def on_info(meta):
+            with jm.lock:
+                job["titre"] = meta["titre"]
+                job["auteur"] = meta["auteur"]
+                job["miniature_source"] = meta["miniature"]
+                if meta["duree"]:
+                    job["duree"] = round(float(meta["duree"]), 1)
+            jm.save(job)
+
+        res = download.download(url, d, opts["qualite"], prog, cancel, start, end, on_info)
         heat = d / "heatmap.json"
         if res.get("heatmap"):
             heat.write_text(json.dumps(res["heatmap"]), encoding="utf-8")
@@ -224,6 +233,7 @@ def _source(jm, jid, job, d: Path, opts, rep: Reporter, cancel) -> tuple[str, fl
             src_info.update(chemin=res["path"], plage=[start, end], site=res.get("extractor", ""))
             job["titre"] = res["title"]
             job["auteur"] = res["uploader"]
+            job["miniature_source"] = res.get("miniature") or job.get("miniature_source", "")
         for f in ("audio.wav", "transcription.json"):
             (d / f).unlink(missing_ok=True)
         rep.step("telechargement", 1.0, "Vidéo téléchargée", force=True)
