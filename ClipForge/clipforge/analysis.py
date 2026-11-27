@@ -272,6 +272,18 @@ def audio_timeline(wav_path: str | Path, words: list[dict], sentences: list[Sent
     return Timeline(duration, energy, shout, reaction, laugh, rate, speech, strength, loud_db=loud)
 
 
+def energy_profile(tl: Timeline, points: int = 320) -> list[float]:
+    """Profil de volume de toute la vidéo (0 à 1), pour dessiner la timeline dans l'interface."""
+    loud = tl.loud_db
+    if loud.size == 0:
+        return []
+    lo, hi = np.percentile(loud, 5), np.percentile(loud, 99.5)
+    norm_l = np.clip((loud - lo) / max(1e-6, hi - lo), 0, 1)
+    edges = np.linspace(0, loud.size, min(points, loud.size) + 1).astype(int)
+    out = [float(norm_l[a:b].max()) if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])]
+    return [round(v, 3) for v in out]
+
+
 # --------------------------------------------------------------------------------------------
 # Changements de scène (calculés seulement sur les meilleurs candidats, pour aller vite)
 # --------------------------------------------------------------------------------------------

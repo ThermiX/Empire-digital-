@@ -1,4 +1,4 @@
-/* ClipForge — interface (HTML/JS sans dépendance, fonctionne hors ligne) */
+/* ClipForge — interface locale (HTML/JS sans dépendance, fonctionne hors ligne) */
 "use strict";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -23,62 +23,74 @@ const store = {
 };
 
 const S = {
-  info: null,
-  opts: null,
-  file: null,
-  uploading: null,
-  jobs: [],
-  job: null,
-  jobKey: "",
-  route: "",
-  sheet: null, // { type: 'clip', n } | { type: 'regen' } | { type: 'phone' }
-  timers: {},
+  info: null, opts: null, file: null, jobs: [], job: null, jobKey: "", jobId: null,
+  route: "", sheet: null, timers: {}, lastUploadId: null,
 };
 
-const STEP_NAMES = { telechargement: "Téléchargement", transcription: "Transcription", analyse: "Moments forts", rendu: "Création" };
-const STATE_NAMES = { attente: "En attente", en_cours: "En cours", termine: "Terminé", erreur: "Erreur", annule: "Annulé" };
-const PART_NAMES = { hook: "Accroche", energie: "Énergie", emotion: "Émotion", texte: "Phrases fortes", rythme: "Rythme", scenes: "Dynamisme", ia: "Avis IA" };
+const STEPS = [
+  ["telechargement", "Téléchargement"],
+  ["transcription", "Transcription mot par mot"],
+  ["analyse", "Recherche des moments forts"],
+  ["rendu", "Recadrage et sous-titres"],
+];
+const STEP_SHORT = { telechargement: "Téléchargement", transcription: "Transcription", analyse: "Analyse", rendu: "Rendu" };
+const STATE_NAMES = { attente: "En file d'attente", en_cours: "En cours", termine: "Terminé", erreur: "Échec", annule: "Annulé" };
+const PARTS = {
+  hook: ["Accroche", "Force de la première phrase (question, chiffre, phrase choc) et énergie des 3 premières secondes."],
+  energie: ["Énergie", "Pics de volume et cris, comparés au reste de la vidéo."],
+  emotion: ["Émotion", "Rires, réactions et sons forts sans paroles."],
+  texte: ["Phrases fortes", "Chiffres, révélations, punchlines, phrases adressées au spectateur."],
+  rythme: ["Rythme", "Débit de parole et absence de blancs."],
+  scenes: ["Dynamisme", "Changements de plan et mouvement à l'image."],
+  ia: ["Avis IA", "Note donnée par Gemini (option)."],
+};
 const LANGS = [["auto", "Détection automatique"], ["fr", "Français"], ["en", "Anglais"], ["es", "Espagnol"], ["de", "Allemand"], ["it", "Italien"], ["pt", "Portugais"], ["ar", "Arabe"], ["nl", "Néerlandais"], ["tr", "Turc"], ["pl", "Polonais"], ["ru", "Russe"], ["ja", "Japonais"], ["ko", "Coréen"], ["zh", "Chinois"], ["hi", "Hindi"]];
 const COLORS = ["", "#FFE81F", "#22E6C1", "#7C3AED", "#FF2E88", "#4ADE80", "#FF6B2C", "#60A5FA", "#FFFFFF"];
-const CROP_MODES = [
-  { id: "visage", t: "Visage qui parle", d: "La caméra suit la personne qui parle", svg: svgFace() },
-  { id: "flou", t: "Fond flou", d: "Toute l'image, fond flouté derrière", svg: svgBlur() },
-  { id: "split", t: "Écran partagé", d: "Jeu en haut, streamer en bas", svg: svgSplit() },
-  { id: "centre", t: "Centré", d: "Recadrage simple au milieu", svg: svgCenter() },
+const CROP = [
+  { id: "visage", t: "Visage qui parle", d: "Suit la personne qui parle", svg: illFace() },
+  { id: "flou", t: "Fond flou", d: "Image entière, fond flouté", svg: illBlur() },
+  { id: "split", t: "Écran partagé", d: "Jeu en haut, caméra en bas", svg: illSplit() },
+  { id: "centre", t: "Centré", d: "Recadrage fixe au milieu", svg: illCenter() },
 ];
+const CROP_NAMES = Object.fromEntries(CROP.map((c) => [c.id, c.t]));
+const ENC = { libx264: "x264", h264_nvenc: "NVENC", h264_qsv: "Quick Sync", h264_amf: "AMF" };
 
 /* ------------------------------------------------------------------ outils */
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-function icon(name, cls = "i") { return `<svg class="${cls}"><use href="#i-${name}"/></svg>`; }
-function fmtTime(sec) {
+const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+function tc(sec) {
   sec = Math.max(0, Math.round(sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
-function fmtSize(b) {
-  if (b > 1e9) return (b / 1e9).toFixed(1).replace(".", ",") + " Go";
-  if (b > 1e6) return Math.round(b / 1e6) + " Mo";
-  return Math.round(b / 1e3) + " Ko";
+function size(b) {
+  if (b >= 1e9) return (b / 1e9).toFixed(1).replace(".", ",") + " Go";
+  if (b >= 1e6) return Math.round(b / 1e6) + " Mo";
+  return Math.max(1, Math.round(b / 1e3)) + " Ko";
 }
-function scoreClass(s) { return s >= 80 ? "s-hi" : s >= 60 ? "s-mid" : "s-lo"; }
+const scoreCls = (s) => (s >= 80 ? "hi" : s >= 60 ? "mid" : "lo");
 function host(url) { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } }
-function dateFr(iso) {
+function when(iso) {
   if (!iso) return "";
-  const d = new Date(iso);
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " · " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `Aujourd'hui ${time}`;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " " + time;
 }
+const isActive = (j) => j && (j.etat === "en_cours" || j.etat === "attente");
+const offsetOf = (c) => (c.debut_source ?? c.debut) - c.debut;
 
 async function api(method, url, body) {
   const opt = { method, headers: {} };
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   let res;
   try { res = await fetch(url, opt); } catch {
-    throw new Error("ClipForge ne répond pas. Vérifie que la fenêtre « lancer.bat » est toujours ouverte sur le PC.");
+    throw new Error("ClipForge ne répond pas. Vérifie que la fenêtre de ClipForge est toujours ouverte sur le PC.");
   }
   let data = null;
-  try { data = await res.json(); } catch { /* vide */ }
+  try { data = await res.json(); } catch { /* réponse vide */ }
   if (!res.ok) throw new Error((data && data.detail) || `Erreur ${res.status}`);
   return data;
 }
@@ -86,18 +98,17 @@ async function api(method, url, body) {
 function toast(msg, type = "") {
   const el = document.createElement("div");
   el.className = "toast " + type;
-  el.innerHTML = (type === "ok" ? icon("check") : type === "err" ? icon("x") : "") + `<span>${esc(msg)}</span>`;
+  el.innerHTML = (type === "ok" ? icon("check") : type === "err" ? icon("alert") : icon("info")) + `<span>${esc(msg)}</span>`;
   $("#toasts").appendChild(el);
   setTimeout(() => el.remove(), type === "err" ? 6500 : 3200);
 }
 
-async function copyText(text, label = "Copié !") {
+async function copyText(text, label = "Copié") {
   try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-    } else {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else {
       const ta = document.createElement("textarea");
-      ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      ta.value = text; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;opacity:0";
       document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
       const ok = document.execCommand("copy"); ta.remove();
       if (!ok) throw new Error();
@@ -106,28 +117,37 @@ async function copyText(text, label = "Copié !") {
   } catch { toast("Copie impossible : sélectionne le texte et copie-le à la main.", "err"); }
 }
 
-function setRangeFill(input) {
-  const min = +input.min, max = +input.max, v = +input.value;
-  input.style.setProperty("--p", ((v - min) / (max - min)) * 100 + "%");
+function fill(range) {
+  const p = ((+range.value - +range.min) / (+range.max - +range.min)) * 100;
+  range.style.setProperty("--p", p + "%");
 }
+
+/* ------------------------------------------------------------------ thème */
+function applyTheme(t) {
+  if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  else document.documentElement.removeAttribute("data-theme");
+}
+applyTheme(store.get("localStorage", "cf_theme"));
 
 /* ------------------------------------------------------------------ démarrage */
 async function boot() {
-  try {
-    S.info = await api("GET", "/api/info");
-  } catch (e) {
-    app.innerHTML = `<div class="empty"><h2>Connexion impossible</h2><p>${esc(e.message)}</p></div>`;
+  try { S.info = await api("GET", "/api/info"); } catch (e) {
+    app.innerHTML = `<div class="empty"><div class="ic">${icon("alert")}</div><h2>Connexion impossible</h2><p>${esc(e.message)}</p></div>`;
     return;
   }
   S.opts = { ...S.info.options };
   try {
     const saved = JSON.parse(store.get("localStorage", "cf_opts") || "null");
     if (saved && typeof saved === "object") Object.assign(S.opts, saved);
-  } catch { /* stockage indisponible */ }
-  if (S.info.sur_pc) $("#phoneBtn").classList.remove("hidden");
-  $("#phoneBtn").addEventListener("click", () => openSheet({ type: "phone" }));
-  updateHw();
+  } catch { /* ignore */ }
+  $("#ver").textContent = "v" + S.info.version;
+  const openPhone = () => openSheet({ type: "phone" });
+  $("#phoneBtn").addEventListener("click", openPhone);
+  if (S.info.sur_pc) { $("#phoneBtnTop").classList.remove("hidden"); $("#phoneBtnTop").addEventListener("click", openPhone); }
+  else $("#phoneBtn").classList.add("hidden");
+  drawHw();
   window.addEventListener("hashchange", route);
+  document.addEventListener("keydown", onKey);
   route();
   pollJobs();
   if (!S.info.materiel) setTimeout(refreshInfo, 2500);
@@ -135,28 +155,39 @@ async function boot() {
 
 async function refreshInfo() {
   try { S.info = { ...S.info, ...(await api("GET", "/api/info")) }; } catch { return; }
-  updateHw();
+  drawHw();
   if (!S.info.materiel) setTimeout(refreshInfo, 2500);
 }
 
-function updateHw() {
+function drawHw() {
   const hw = S.info && S.info.materiel;
-  const chip = $("#hwChip");
-  if (!hw) { chip.textContent = "Détection du matériel…"; return; }
+  const el = $("#hw");
+  if (!hw) { el.innerHTML = `${icon("cpu")}<span>Détection du matériel…</span>`; return; }
   const gpu = hw.cuda || (hw.encoder && hw.encoder !== "libx264");
-  chip.innerHTML = gpu ? `⚡ <b>Carte graphique</b> utilisée` : `Mode <b>processeur</b>`;
-  chip.title = `Transcription : ${hw.transcription}\nEncodage vidéo : ${hw.encodage}`;
+  el.innerHTML = `${icon("cpu")}<span>${gpu ? "Carte graphique" : "Processeur"}</span><span class="mono">${esc(ENC[hw.encoder] || hw.encoder || "")}</span>`;
+  el.title = `Transcription : ${hw.transcription}\nEncodage vidéo : ${hw.encodage}`;
 }
 
-function saveOpts() {
-  store.set("localStorage", "cf_opts", JSON.stringify(S.opts));
+const saveOpts = () => store.set("localStorage", "cf_opts", JSON.stringify(S.opts));
+
+function onKey(e) {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+  if (e.key === "Escape" && S.sheet) { closeSheet(); return; }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (S.sheet && S.sheet.type === "clip" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const b = $(`[data-go="${e.key === "ArrowLeft" ? "prev" : "next"}"]`);
+    if (b && !b.disabled) b.click();
+    return;
+  }
+  if (!S.sheet && (e.key === "n" || e.key === "N")) { location.hash = "#creer"; }
 }
 
 /* ------------------------------------------------------------------ routage */
 function route() {
   const h = location.hash.replace(/^#\/?/, "");
   clearTimeout(S.timers.job);
-  S.job = null; S.jobKey = "";
+  S.job = null; S.jobKey = ""; S.jobId = null;
+  if (S.sheet) closeSheet();
   let nav = "creer";
   if (h.startsWith("projet-")) { nav = "projets"; renderJob(decodeURIComponent(h.slice(7))); }
   else if (h === "projets") { nav = "projets"; renderJobs(); }
@@ -164,137 +195,129 @@ function route() {
   else renderCreate();
   S.route = h;
   $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
+  drawRecent();
   window.scrollTo(0, 0);
 }
 
-/* ------------------------------------------------------------------ CRÉER */
+/* ------------------------------------------------------------------ NOUVEAU PROJET */
 function renderCreate() {
   const o = S.opts;
-  const gemini = S.info.gemini;
   app.innerHTML = `
-  <h1>Une vidéo longue,<br><span class="grad-text">${o.nb_clips} clips prêts à poster.</span></h1>
-  <p class="lead">Colle un lien YouTube, TikTok, Twitch, Kick ou X — ou envoie une vidéo. ClipForge trouve les meilleurs moments, recadre en 9:16 et ajoute des sous-titres animés.</p>
-  <div class="hero-badges"><span>100 % gratuit</span><span>Tourne sur ton PC</span><span>Sous-titres mot à mot</span><span>Titres + hashtags</span></div>
+  <div class="page-head"><div class="grow">
+    <h1>Nouveau projet</h1>
+    <p class="sub">Colle un lien ou importe une vidéo. ClipForge transcrit, trouve les meilleurs moments et sort au moins 7 clips verticaux sous-titrés.</p>
+  </div></div>
 
-  <div class="create-grid">
-    <div class="create-col">
-      <section class="card">
-        <div class="card-head"><span class="step">1</span><h2>La vidéo</h2></div>
-        <label class="field">
-          <span>Lien(s) de la vidéo — un par ligne pour en mettre plusieurs en file d'attente</span>
-          <textarea class="input links-box" id="links" rows="3" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  <div class="compose">
+    <section class="panel span">
+      <div class="panel-head"><h2 class="grow">Source</h2><span class="label hide-sm">YouTube · TikTok · Twitch · Kick · X</span></div>
+      <div class="panel-body">
+        <label class="source-box" for="links">${icon("link")}
+          <textarea id="links" rows="1" placeholder="Colle un lien : https://…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
         </label>
-        <div class="row" style="margin-top:10px">
-          ${navigator.clipboard && window.isSecureContext ? `<button class="btn btn-sm" id="pasteBtn" type="button">${icon("paste")}Coller</button>` : ""}
-          <span class="small faint grow">Fonctionne avec YouTube, TikTok, Twitch, Kick, X, Instagram…</span>
-        </div>
+        <p class="hint" style="margin-top:6px">Un lien par ligne pour mettre plusieurs vidéos en file d'attente.</p>
+        <div class="source-alt">ou</div>
         <div id="fileZone"></div>
         <input type="file" id="fileInput" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.ts,.flv" class="sr">
-      </section>
+      </div>
+    </section>
 
-      <section class="card">
-        <div class="card-head"><span class="step">2</span><h2>Les clips</h2></div>
-        <div class="stack">
-          <div>
-            <div class="row"><h3 class="grow">Nombre de clips</h3></div>
-            <div class="slider-row"><input type="range" id="nb" min="7" max="30" step="1" value="${o.nb_clips}" aria-label="Nombre de clips"><span class="val" id="nbVal">${o.nb_clips}</span></div>
-          </div>
-          <div>
-            <div class="row"><h3 class="grow">Durée de chaque clip</h3></div>
-            <div class="slider-row"><input type="range" id="dur" min="15" max="90" step="5" value="${o.duree}" aria-label="Durée"><span class="val" id="durVal">${o.duree}<small> s</small></span></div>
-            <p class="small faint" style="margin:4px 0 0">Durée visée : chaque clip se termine sur une phrase complète, jamais coupée.</p>
-          </div>
+    <section class="panel">
+      <div class="panel-head"><h2 class="grow">Sortie</h2></div>
+      <div class="panel-body stack">
+        <div class="field">
+          <div class="label">Nombre de clips <span class="val mono" id="nbVal">${o.nb_clips}</span></div>
+          <input type="range" id="nb" min="7" max="30" step="1" value="${o.nb_clips}" aria-label="Nombre de clips">
+          <div class="ticks"><span>7</span><span>15</span><span>23</span><span>30</span></div>
         </div>
-      </section>
+        <div class="field">
+          <div class="label">Durée visée <span class="val mono" id="durVal">${o.duree} s</span></div>
+          <input type="range" id="dur" min="15" max="90" step="5" value="${o.duree}" aria-label="Durée de chaque clip">
+          <div class="ticks"><span>15 s</span><span>30</span><span>45</span><span>60</span><span>75</span><span>90 s</span></div>
+        </div>
+        <p class="hint">Chaque clip commence sur une phrase et se termine sur une phrase complète. Aucun chevauchement.</p>
+      </div>
+    </section>
 
-      <section class="card">
-        <div class="card-head"><span class="step">3</span><h2>Recadrage 9:16</h2></div>
-        <div class="choices four" id="crop">
-          ${CROP_MODES.map((m) => `<button type="button" class="choice ${o.recadrage === m.id ? "on" : ""}" data-v="${m.id}"><div class="ill">${m.svg}</div><div class="t">${m.t}</div><div class="d">${m.d}</div></button>`).join("")}
+    <section class="panel">
+      <div class="panel-head"><h2 class="grow">Cadrage 9:16</h2><span class="label">1080 × 1920</span></div>
+      <div class="panel-body stack">
+        <div class="tiles crop" id="crop">
+          ${CROP.map((m) => `<button type="button" class="tile ${o.recadrage === m.id ? "on" : ""}" data-v="${m.id}" aria-pressed="${o.recadrage === m.id}"><div class="ill">${m.svg}</div><div class="t">${m.t}</div><div class="d">${m.d}</div></button>`).join("")}
         </div>
-        <div id="splitOpts" class="${o.recadrage === "split" ? "" : "hidden"}" style="margin-top:12px">
+        <div class="grid-2 ${o.recadrage === "split" ? "" : "hidden"}" id="splitOpts">
+          <label class="field"><span class="label">Caméra du streamer</span>
+            <select class="input" id="facecam">${[["auto", "Détection automatique"], ["haut-gauche", "En haut à gauche"], ["haut-droite", "En haut à droite"], ["bas-gauche", "En bas à gauche"], ["bas-droite", "En bas à droite"]].map(([v, l]) => `<option value="${v}" ${o.facecam === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span class="label">Part du jeu</span>
+            <select class="input" id="ratio">${[[0.5, "50 %"], [0.6, "60 %"], [0.67, "67 %"]].map(([v, l]) => `<option value="${v}" ${Math.abs(o.split_ratio - v) < 0.02 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel span">
+      <div class="panel-head"><h2 class="grow">Sous-titres</h2><span class="label">Mot par mot</span></div>
+      <div class="panel-body stack">
+        <div class="tiles styles" id="styles">
+          ${S.info.styles.map((st) => `<button type="button" class="tile ${o.style === st.id ? "on" : ""}" data-v="${st.id}" aria-pressed="${o.style === st.id}" title="${esc(st.description)}"><img src="${URLS.style(st.id)}" alt="" loading="lazy"><div class="t">${esc(st.nom)}</div></button>`).join("")}
+        </div>
+        <div class="compose" style="gap:14px">
+          <div class="field"><span class="label">Couleur du mot prononcé</span>
+            <div class="swatches" id="colors">${COLORS.map((c) => `<button type="button" class="swatch ${c ? "" : "auto"} ${o.couleur === c ? "on" : ""}" data-v="${c}" ${c ? `style="background:${c}" aria-label="Couleur ${c}"` : `aria-label="Couleur du style"`}>${c ? "" : "A"}</button>`).join("")}</div></div>
+          <div class="field"><span class="label">Mots à l'écran</span>
+            <div class="seg" id="mpl">${[1, 2, 3, 4].map((v) => `<button type="button" data-v="${v}" class="${o.mots_par_ligne === v ? "on" : ""}">${v}</button>`).join("")}</div></div>
+          <div class="field"><span class="label">Taille</span>
+            <div class="seg" id="size">${[["s", "Petit"], ["m", "Moyen"], ["l", "Grand"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.taille === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+          <div class="field"><span class="label">Position</span>
+            <div class="seg" id="pos">${[["auto", "Auto"], ["haut", "Haut"], ["milieu", "Milieu"], ["bas", "Bas"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.position === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+        </div>
+        <div>
+          ${sw("majuscules", "Majuscules", "Plus percutant sur les styles gras")}
+          ${sw("emojis", "Emojis automatiques", "Sur les mots clés : argent, secret, incroyable…")}
+          ${sw("hook_ecran", "Accroche au début", "Le titre s'affiche pendant les 3 premières secondes")}
+          ${sw("barre_progression", "Barre de progression", "Fine barre en bas du clip")}
+        </div>
+      </div>
+      <details class="adv" id="adv">
+        <summary>${icon("chev")}Réglages avancés</summary>
+        <div class="panel-body stack">
           <div class="grid-2">
-            <label class="field"><span>Position de la caméra</span>
-              <select class="input" id="facecam">
-                ${[["auto", "Automatique"], ["haut-gauche", "En haut à gauche"], ["haut-droite", "En haut à droite"], ["bas-gauche", "En bas à gauche"], ["bas-droite", "En bas à droite"]].map(([v, l]) => `<option value="${v}" ${o.facecam === v ? "selected" : ""}>${l}</option>`).join("")}
-              </select></label>
-            <label class="field"><span>Taille du jeu (haut)</span>
-              <select class="input" id="ratio">
-                ${[[0.5, "Moitié / moitié"], [0.6, "60 % jeu"], [0.67, "2/3 jeu"]].map(([v, l]) => `<option value="${v}" ${Math.abs(o.split_ratio - v) < 0.02 ? "selected" : ""}>${l}</option>`).join("")}
-              </select></label>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <div class="create-col">
-      <section class="card">
-        <div class="card-head"><span class="step">4</span><h2>Sous-titres animés</h2></div>
-        <div class="choices styles" id="styles">
-          ${S.info.styles.map((st) => `<button type="button" class="choice style-choice ${o.style === st.id ? "on" : ""}" data-v="${st.id}" title="${esc(st.description)}"><img src="${URLS.style(st.id)}" alt="Aperçu du style ${esc(st.nom)}" loading="lazy"><div class="t">${esc(st.nom)}</div></button>`).join("")}
-        </div>
-        <div class="stack" style="margin-top:14px">
-          <div><h3 style="margin-bottom:8px">Couleur du mot prononcé</h3>
-            <div class="swatches" id="colors">${COLORS.map((c) => `<button type="button" class="swatch ${o.couleur === c ? "on" : ""}" data-v="${c}" ${c ? `style="background:${c}" aria-label="Couleur ${c}"` : `aria-label="Couleur du style" title="Couleur du style"`}>${c ? "" : "Auto"}</button>`).join("")}</div>
-          </div>
-          <div class="row">
-            <div><h3 style="margin-bottom:8px">Mots à l'écran</h3><div class="seg" id="mpl">${[1, 2, 3, 4].map((v) => `<button type="button" data-v="${v}" class="${o.mots_par_ligne === v ? "on" : ""}">${v}</button>`).join("")}</div></div>
-            <div><h3 style="margin-bottom:8px">Taille</h3><div class="seg" id="size">${[["s", "S"], ["m", "M"], ["l", "L"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.taille === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-          </div>
-          <div><h3 style="margin-bottom:8px">Position</h3><div class="seg" id="pos">${[["auto", "Auto"], ["haut", "Haut"], ["milieu", "Milieu"], ["bas", "Bas"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.position === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-          <div class="toggles">
-            ${toggle("majuscules", "Majuscules", "Texte en capitales (plus percutant)")}
-            ${toggle("emojis", "Emojis automatiques", "Un emoji apparaît sur les mots clés")}
-            ${toggle("hook_ecran", "Titre d'accroche au début", "Affiché pendant les 3 premières secondes")}
-            ${toggle("barre_progression", "Barre de progression", "Fine barre en bas du clip")}
-          </div>
-        </div>
-
-        <details class="more" id="adv">
-          <summary>${icon("chev")}Réglages avancés</summary>
-          <div class="stack">
-            <label class="field"><span>Transcription</span>
-              <select class="input" id="model">
-                ${S.info.modeles.map((m) => `<option value="${m.id}" ${o.modele === m.id ? "selected" : ""}>${esc(m.nom)}${m.telecharge ? "" : " — à télécharger"}</option>`).join("")}
-              </select></label>
-            <p class="small faint" style="margin:-4px 0 0">Rapide : idéal sur un petit PC. Précis : meilleur texte, conseillé avec une carte graphique NVIDIA.</p>
-            <label class="field"><span>Langue de la vidéo</span>
+            <label class="field"><span class="label">Transcription</span>
+              <select class="input" id="model">${S.info.modeles.map((m) => `<option value="${m.id}" ${o.modele === m.id ? "selected" : ""}>${esc(m.nom)}${m.telecharge ? "" : " · à télécharger"}</option>`).join("")}</select></label>
+            <label class="field"><span class="label">Langue</span>
               <select class="input" id="lang">${LANGS.map(([v, l]) => `<option value="${v}" ${o.langue === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            <div class="grid-2">
-              <label class="field"><span>Qualité du téléchargement</span>
-                <select class="input" id="quality">${[["720", "720p (léger)"], ["1080", "1080p (conseillé)"], ["1440", "1440p"], ["max", "Meilleure disponible"]].map(([v, l]) => `<option value="${v}" ${o.qualite === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-              <label class="field"><span>Images par seconde</span>
-                <select class="input" id="fps">${[[30, "30 i/s"], [60, "60 i/s (jeux)"]].map(([v, l]) => `<option value="${v}" ${+o.fps === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            </div>
-            <div class="grid-2">
-              <label class="field"><span>Analyser à partir de</span><input class="input" id="from" placeholder="ex. 10:00" value="${esc(o.debut)}" inputmode="numeric"></label>
-              <label class="field"><span>Jusqu'à</span><input class="input" id="to" placeholder="ex. 1:20:00" value="${esc(o.fin)}" inputmode="numeric"></label>
-            </div>
-            <p class="small faint" style="margin:-4px 0 0">Pratique pour un long live : ClipForge ne traite que ce passage.</p>
-            <div class="toggles">${gemini ? toggle("gemini", "Améliorer avec Gemini", "Classement et titres affinés par l'IA (clé enregistrée)") : `<p class="small muted" style="margin:0">Option : ajoute une clé Gemini gratuite dans <a href="#reglages">Réglages</a> pour affiner le choix des moments et les titres.</p>`}</div>
+            <label class="field"><span class="label">Qualité de téléchargement</span>
+              <select class="input" id="quality">${[["720", "720p"], ["1080", "1080p (conseillé)"], ["1440", "1440p"], ["max", "Meilleure disponible"]].map(([v, l]) => `<option value="${v}" ${o.qualite === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label class="field"><span class="label">Images par seconde</span>
+              <select class="input" id="fps">${[[30, "30 i/s"], [60, "60 i/s (jeux vidéo)"]].map(([v, l]) => `<option value="${v}" ${+o.fps === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label class="field"><span class="label">Analyser à partir de</span><input class="input mono" id="from" placeholder="0:00" value="${esc(o.debut)}" inputmode="numeric"></label>
+            <label class="field"><span class="label">Jusqu'à</span><input class="input mono" id="to" placeholder="fin" value="${esc(o.fin)}" inputmode="numeric"></label>
           </div>
-        </details>
-      </section>
-    </div>
+          <p class="hint">Rapide convient aux petits PC. Précis donne le meilleur texte, surtout avec une carte NVIDIA. La plage sert à ne traiter qu'un passage d'un long live.</p>
+          ${S.info.gemini ? `<div>${sw("gemini", "Affiner avec Gemini", "Classement et titres revus par l'IA (clé enregistrée)")}</div>` : `<p class="hint">Option : une clé Gemini gratuite dans <a href="#reglages">Réglages</a> permet à l'IA d'affiner le classement et les titres.</p>`}
+        </div>
+      </details>
+    </section>
   </div>
-  <div class="sticky-cta"><button class="btn btn-primary btn-xl" id="go" type="button">${icon("spark")}<span>Lancer ClipForge</span></button>
-    <div class="upload-bar hidden" id="upBar"><div class="progress"><i style="width:0%"></i></div><p class="small muted" id="upTxt" style="margin:6px 0 0"></p></div>
+
+  <div class="launch">
+    <div class="grow">
+      <div class="recap" id="recap"></div>
+      <div class="upload hidden" id="upBar"><div class="bar"><i style="width:0%"></i></div><p class="hint mono" id="upTxt" style="margin-top:6px"></p></div>
+    </div>
+    <button class="btn btn-primary btn-lg" id="go" type="button">Lancer</button>
   </div>`;
 
   renderFileZone();
   const links = $("#links");
   links.value = store.get("sessionStorage", "cf_links") || "";
-  links.addEventListener("input", () => store.set("sessionStorage", "cf_links", links.value));
-  const paste = $("#pasteBtn");
-  if (paste) paste.addEventListener("click", async () => {
-    try { const t = await navigator.clipboard.readText(); links.value = (links.value.trim() ? links.value.trim() + "\n" : "") + t.trim(); links.dispatchEvent(new Event("input")); } catch { toast("Autorise l'accès au presse-papiers, ou colle avec un appui long.", "err"); }
-  });
+  const grow = () => { links.style.height = "auto"; links.style.height = Math.min(160, links.scrollHeight) + "px"; };
+  links.addEventListener("input", () => { store.set("sessionStorage", "cf_links", links.value); grow(); recap(); });
+  grow();
 
   const nb = $("#nb"), dur = $("#dur");
-  [nb, dur].forEach(setRangeFill);
-  nb.addEventListener("input", () => { o.nb_clips = +nb.value; $("#nbVal").textContent = nb.value; setRangeFill(nb); $("h1 .grad-text").textContent = `${o.nb_clips} clips prêts à poster.`; saveOpts(); });
-  dur.addEventListener("input", () => { o.duree = +dur.value; $("#durVal").innerHTML = `${dur.value}<small> s</small>`; setRangeFill(dur); saveOpts(); });
-
+  [nb, dur].forEach(fill);
+  nb.addEventListener("input", () => { o.nb_clips = +nb.value; $("#nbVal").textContent = nb.value; fill(nb); saveOpts(); recap(); });
+  dur.addEventListener("input", () => { o.duree = +dur.value; $("#durVal").textContent = dur.value + " s"; fill(dur); saveOpts(); recap(); });
   pick("#crop", (v) => { o.recadrage = v; $("#splitOpts").classList.toggle("hidden", v !== "split"); });
   pick("#styles", (v) => { o.style = v; });
   pick("#colors", (v) => { o.couleur = v; });
@@ -305,49 +328,62 @@ function renderCreate() {
   bindSelect("#lang", "langue"); bindSelect("#quality", "qualite"); bindSelect("#fps", "fps", Number);
   $("#from").addEventListener("input", (e) => { o.debut = e.target.value; saveOpts(); });
   $("#to").addEventListener("input", (e) => { o.fin = e.target.value; saveOpts(); });
-  $$(".toggle input").forEach((inp) => inp.addEventListener("change", () => { o[inp.dataset.k] = inp.checked; saveOpts(); }));
+  $$(".switch input").forEach((inp) => inp.addEventListener("change", () => { o[inp.dataset.k] = inp.checked; saveOpts(); recap(); }));
   $("#go").addEventListener("click", launch);
+  $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); recap(); } });
 
-  // glisser-déposer sur toute la page
   document.ondragover = (e) => { e.preventDefault(); const z = $(".drop"); if (z) z.classList.add("over"); };
   document.ondragleave = (e) => { if (!e.relatedTarget) { const z = $(".drop"); if (z) z.classList.remove("over"); } };
   document.ondrop = (e) => {
     e.preventDefault();
     const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f && S.route !== "reglages") { S.file = f; if (S.route && S.route !== "creer") location.hash = "#creer"; else renderFileZone(); }
+    if (!f || S.route === "reglages") return;
+    S.file = f;
+    if (S.route && S.route !== "creer") location.hash = "#creer"; else { renderFileZone(); recap(); }
   };
-  $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); } });
+  recap();
 }
 
-function toggle(key, title, sub) {
-  return `<label class="toggle"><span class="txt">${title}<small>${sub}</small></span><span class="switch"><input type="checkbox" data-k="${key}" ${S.opts[key] ? "checked" : ""}><span></span></span></label>`;
+function recap() {
+  const el = $("#recap");
+  if (!el) return;
+  const o = S.opts;
+  const st = (S.info.styles.find((s) => s.id === o.style) || {}).nom || o.style;
+  const model = { rapide: "Rapide", equilibre: "Équilibré", precis: "Précis" }[o.modele] || o.modele;
+  const n = ($("#links").value.split(/\s+/).filter(Boolean).length) + (S.file ? 1 : 0);
+  const src = n > 1 ? `${n} vidéos · ` : "";
+  el.innerHTML = `${src}<b>${o.nb_clips} clips</b> · ${o.duree} s · ${esc(CROP_NAMES[o.recadrage])} · ${esc(st)} · ${esc(model)}`;
 }
+
+const sw = (key, title, sub) =>
+  `<label class="switch-row"><span class="txt">${title}<small>${sub}</small></span><span class="switch"><input type="checkbox" data-k="${key}" ${S.opts[key] ? "checked" : ""}><span></span></span></label>`;
+
 function pick(sel, fn) {
   const root = $(sel);
   root.addEventListener("click", (e) => {
     const b = e.target.closest("[data-v]");
     if (!b) return;
-    $$("[data-v]", root).forEach((x) => x.classList.toggle("on", x === b));
+    $$("[data-v]", root).forEach((x) => { x.classList.toggle("on", x === b); if (x.hasAttribute("aria-pressed")) x.setAttribute("aria-pressed", x === b); });
     fn(b.dataset.v);
-    saveOpts();
+    saveOpts(); recap();
   });
 }
 function bindSelect(sel, key, cast = String) {
   const el = $(sel);
-  if (el) el.addEventListener("change", () => { S.opts[key] = cast(el.value); saveOpts(); });
+  if (el) el.addEventListener("change", () => { S.opts[key] = cast(el.value); saveOpts(); recap(); });
 }
 
 function renderFileZone() {
   const z = $("#fileZone");
   if (!z) return;
   if (S.file) {
-    z.innerHTML = `<div class="file-chip">${icon("film")}<span class="name">${esc(S.file.name)}</span><span class="small muted">${fmtSize(S.file.size)}</span><button class="btn btn-ghost btn-icon btn-sm" id="rmFile" type="button" aria-label="Retirer le fichier">${icon("x")}</button></div>`;
-    $("#rmFile").addEventListener("click", () => { S.file = null; $("#fileInput").value = ""; renderFileZone(); });
+    z.innerHTML = `<div class="file-chip">${icon("film")}<span class="name">${esc(S.file.name)}</span><span class="mono small faint">${size(S.file.size)}</span><button class="btn btn-ghost btn-icon" id="rmFile" type="button" aria-label="Retirer le fichier">${icon("x")}</button></div>`;
+    $("#rmFile").addEventListener("click", () => { S.file = null; $("#fileInput").value = ""; renderFileZone(); recap(); });
   } else {
-    z.innerHTML = `<div class="drop" id="drop" role="button" tabindex="0">${icon("upload")}<div><b>Ou envoie une vidéo</b> depuis ${S.info.sur_pc ? "ton PC (glisse-la ici)" : "ta galerie"}</div><div class="small faint">MP4, MOV, MKV, WEBM…</div></div>`;
+    z.innerHTML = `<div class="drop" id="drop" role="button" tabindex="0">${icon("upload")}<span>${S.info.sur_pc ? "Glisse une vidéo ici ou <u>choisis un fichier</u>" : "Choisir une vidéo dans la galerie"}</span></div>`;
     const d = $("#drop");
     d.addEventListener("click", () => $("#fileInput").click());
-    d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") $("#fileInput").click(); });
+    d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#fileInput").click(); } });
   }
 }
 
@@ -362,7 +398,7 @@ async function launch() {
       const r = await api("POST", "/api/projets", { liens: links, options: S.opts });
       if (r.refuses && r.refuses.length) toast(`${r.refuses.length} ligne(s) ignorée(s) : ce n'étaient pas des liens.`, "err");
       $("#links").value = ""; store.del("sessionStorage", "cf_links");
-      toast(r.projets.length > 1 ? `${r.projets.length} vidéos ajoutées à la file d'attente` : "C'est parti !", "ok");
+      toast(r.projets.length > 1 ? `${r.projets.length} vidéos ajoutées à la file d'attente` : "Projet lancé", "ok");
       location.hash = r.projets.length === 1 && !S.lastUploadId ? `#projet-${r.projets[0].id}` : "#projets";
     } else if (S.lastUploadId) {
       location.hash = `#projet-${S.lastUploadId}`;
@@ -390,7 +426,7 @@ function uploadFile(file) {
       const p = e.loaded / e.total;
       $("i", bar).style.width = (p * 100).toFixed(1) + "%";
       const speed = e.loaded / Math.max(0.5, (Date.now() - t0) / 1000);
-      txt.textContent = `Envoi de la vidéo… ${Math.round(p * 100)} % · ${fmtSize(speed)}/s`;
+      txt.textContent = `Envoi ${Math.round(p * 100)} % · ${size(e.loaded)} / ${size(e.total)} · ${size(speed)}/s`;
     };
     xhr.onload = () => {
       bar.classList.add("hidden");
@@ -399,7 +435,7 @@ function uploadFile(file) {
       if (xhr.status >= 200 && xhr.status < 300) {
         S.file = null; renderFileZone();
         S.lastUploadId = data.projet.id;
-        toast("Vidéo reçue, c'est parti !", "ok");
+        toast("Vidéo reçue, projet lancé", "ok");
         resolve();
       } else reject(new Error((data && data.detail) || "L'envoi a échoué."));
     };
@@ -409,14 +445,16 @@ function uploadFile(file) {
   });
 }
 
-/* ------------------------------------------------------------------ PROJETS */
+/* ------------------------------------------------------------------ liste des projets */
 async function pollJobs() {
   clearTimeout(S.timers.jobs);
   try {
     const r = await api("GET", "/api/projets");
     S.jobs = r.projets;
-    const active = S.jobs.filter((j) => j.etat === "en_cours" || j.etat === "attente").length;
+    const active = S.jobs.filter(isActive).length;
     $$("[data-badge]").forEach((b) => { b.textContent = active; b.classList.toggle("hidden", !active); });
+    $$("[data-count]").forEach((b) => { b.textContent = S.jobs.length || ""; });
+    drawRecent();
     if (S.route === "projets") drawJobs();
     S.timers.jobs = setTimeout(pollJobs, active ? 2000 : 6000);
   } catch {
@@ -424,130 +462,215 @@ async function pollJobs() {
   }
 }
 
+function drawRecent() {
+  const el = $("#recent");
+  if (!el) return;
+  if (!S.jobs.length) { el.innerHTML = `<p class="hint" style="padding:0 8px">Aucun projet</p>`; return; }
+  el.innerHTML = S.jobs.slice(0, 9).map((j) => `<a href="#projet-${j.id}" class="${S.route === "projet-" + j.id ? "on" : ""}" title="${esc(j.titre)}"><span class="dot ${j.etat}"></span><span class="t">${esc(j.titre)}</span>${j.etat === "en_cours" ? `<span class="pct">${Math.round(j.progression * 100)}%</span>` : ""}</a>`).join("");
+}
+
 function renderJobs() {
-  app.innerHTML = `<div class="row" style="margin-bottom:14px"><h1 class="grow" style="margin:0">Projets</h1><a class="btn btn-primary btn-sm" href="#creer">${icon("plus")}Nouveau</a></div><div id="jobList"></div>`;
+  app.innerHTML = `<div class="page-head"><div class="grow"><h1>Projets</h1><div class="meta" id="jobsMeta"></div></div><a class="btn btn-primary" href="#creer">${icon("plus")}Nouveau projet</a></div><div id="jobList"></div>`;
   drawJobs();
   pollJobs();
+}
+
+function jobThumb(j) {
+  return j.miniature ? `style="background-image:url('${URLS.thumb(j.id, parseInt(j.miniature.slice(5, 7), 10))}')"` : "";
+}
+
+function jobStatus(j) {
+  if (j.etat === "en_cours") return `<div class="pstatus"><span class="status"><span class="dot en_cours"></span>${esc(STEP_SHORT[j.etape] || "Préparation")} <span class="mono faint">${Math.round(j.progression * 100)}%</span></span><div class="bar"><i style="width:${(j.progression * 100).toFixed(1)}%"></i></div></div>`;
+  if (j.etat === "attente") return `<span class="status"><span class="dot attente"></span>${j.position ? `En file · n°${j.position}` : "En file d'attente"}</span>`;
+  if (j.etat === "erreur") return `<div class="pstatus"><span class="status"><span class="dot erreur"></span>Échec</span><span class="err-text">${esc(j.erreur).slice(0, 90)}</span></div>`;
+  return `<span class="status"><span class="dot ${j.etat}"></span>${STATE_NAMES[j.etat] || j.etat}</span>`;
 }
 
 function drawJobs() {
   const list = $("#jobList");
   if (!list) return;
+  const meta = $("#jobsMeta");
+  if (meta) {
+    const act = S.jobs.filter(isActive).length;
+    meta.innerHTML = `<span>${S.jobs.length} projet${S.jobs.length > 1 ? "s" : ""}</span>${act ? `<span>${act} en cours</span>` : ""}`;
+  }
   if (!S.jobs.length) {
-    list.innerHTML = `<div class="empty"><div class="big">${icon("film")}</div><h2>Aucun projet pour l'instant</h2><p>Colle un lien de vidéo pour créer tes premiers clips.</p><a class="btn btn-primary" href="#creer">${icon("plus")}Créer des clips</a></div>`;
+    list.innerHTML = `<div class="panel empty"><div class="ic">${icon("film")}</div><h2>Aucun projet pour l'instant</h2><p>Colle le lien d'une vidéo longue : ClipForge en tire au moins 7 clips verticaux.</p><a class="btn btn-primary" href="#creer">${icon("plus")}Nouveau projet</a></div>`;
     return;
   }
-  list.innerHTML = `<div class="jobs">${S.jobs.map(jobCard).join("")}</div>`;
-}
-
-function jobCard(j) {
-  const active = j.etat === "en_cours" || j.etat === "attente";
-  const thumb = j.miniature ? `style="background-image:url('${URLS.thumb(j.id, parseInt(j.miniature.slice(5, 7), 10))}')"` : "";
-  let line = "";
-  if (j.etat === "en_cours") line = `<div class="progress"><i style="width:${(j.progression * 100).toFixed(1)}%"></i></div><div class="msg">${esc(STEP_NAMES[j.etape] || "")} · ${esc(j.message)}</div>`;
-  else if (j.etat === "attente") line = `<div class="msg">${j.position ? `Position ${j.position} dans la file d'attente` : esc(j.message)}</div>`;
-  else if (j.etat === "erreur") line = `<div class="err">${esc(j.erreur)}</div>`;
-  else if (j.etat === "termine") line = `<div class="msg">${j.nb_clips} clips · meilleur score ${j.meilleur_score ?? "–"}</div>`;
-  return `<a class="job" href="#projet-${j.id}">
-    <div class="thumb" ${thumb}>${j.miniature ? "" : icon(active ? "refresh" : "film")}</div>
-    <div class="body">
-      <div class="row" style="gap:8px"><span class="state ${j.etat}">${STATE_NAMES[j.etat] || j.etat}</span><span class="small faint">${dateFr(j.cree_le)}</span></div>
-      <div class="title">${esc(j.titre)}</div>
-      <div class="meta">${host(j.source) ? `<span>${esc(host(j.source))}</span>` : ""}${j.duree ? `<span>${fmtTime(j.duree)}</span>` : ""}</div>
-      ${line}
-    </div></a>`;
+  list.innerHTML = `
+    <div class="panel hide-sm"><table class="table">
+      <thead><tr><th>Vidéo</th><th>État</th><th style="text-align:right">Durée</th><th style="text-align:right">Clips</th><th style="text-align:right">Meilleur</th><th style="text-align:right">Créé</th></tr></thead>
+      <tbody>${S.jobs.map((j) => `<tr data-id="${j.id}" tabindex="0">
+        <td><div class="ptitle"><div class="pthumb" ${jobThumb(j)}>${j.miniature ? "" : icon("film")}</div><div style="min-width:0"><div class="t">${esc(j.titre)}</div><div class="s">${esc(host(j.source) || "fichier")}</div></div></div></td>
+        <td>${jobStatus(j)}</td>
+        <td class="num">${j.duree ? tc(j.duree) : "–"}</td>
+        <td class="num">${j.nb_clips_total ? `${j.nb_clips}/${j.nb_clips_total}` : "–"}</td>
+        <td class="num">${j.meilleur_score != null ? `<span class="score ${scoreCls(j.meilleur_score)}">${j.meilleur_score}</span>` : "–"}</td>
+        <td class="num faint">${when(j.cree_le)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="cards hide-lg">${S.jobs.map((j) => `<a class="pcard" href="#projet-${j.id}">
+        <div class="pthumb" ${jobThumb(j)}>${j.miniature ? "" : icon("film")}</div>
+        <div class="body"><div class="ptitle"><span class="t">${esc(j.titre)}</span></div>
+          <div class="meta" style="margin:0">${esc(host(j.source) || "fichier")}${j.duree ? ` · ${tc(j.duree)}` : ""}${j.nb_clips_total ? ` · ${j.nb_clips} clips` : ""}</div>
+          ${jobStatus(j)}</div></a>`).join("")}</div>`;
+  $$("tr[data-id]", list).forEach((tr) => {
+    const go = () => { location.hash = `#projet-${tr.dataset.id}`; };
+    tr.addEventListener("click", go);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  });
 }
 
 /* ------------------------------------------------------------------ UN PROJET */
 async function renderJob(id) {
-  app.innerHTML = `<a class="back" href="#projets">${icon("left")}Projets</a><div id="jobView"><div class="empty">Chargement…</div></div>`;
+  app.innerHTML = `<a class="crumb" href="#projets">${icon("left")}Projets</a><div id="jobView"><div class="empty">Chargement…</div></div>`;
   S.jobId = id;
   await loadJob(id, true);
 }
 
 async function loadJob(id, first = false) {
   clearTimeout(S.timers.job);
-  if (S.jobId !== id || !location.hash.replace(/^#\/?/, "").startsWith("projet-")) return;
+  if (S.jobId !== id) return;
   let job;
   try { job = await api("GET", `/api/projets/${encodeURIComponent(id)}`); } catch (e) {
-    if (first) $("#jobView").innerHTML = `<div class="empty"><h2>Projet introuvable</h2><p>${esc(e.message)}</p></div>`;
+    if (first) $("#jobView").innerHTML = `<div class="panel empty"><div class="ic">${icon("alert")}</div><h2>Projet introuvable</h2><p>${esc(e.message)}</p></div>`;
     S.timers.job = setTimeout(() => loadJob(id), 5000);
     return;
   }
+  if (S.jobId !== id) return;
   S.job = job;
-  const key = JSON.stringify([job.etat, job.etape, job.progression, job.message, job.erreur, job.notes, job.position, job.source_dispo, job.titre,
+  const key = JSON.stringify([job.etat, job.etape, Math.round(job.progression * 200), job.message, job.erreur, job.notes, job.position,
+    job.source_dispo, job.titre, (job.energie || []).length,
     job.clips.map((c) => [c.n, c.etat, Math.round((c.progression || 0) * 20), c.version, c.titre, c.score, c.note])]);
   if (key !== S.jobKey) { S.jobKey = key; drawJob(job); }
   if (S.sheet && S.sheet.type === "clip") refreshClipSheet();
-  const busy = job.etat === "en_cours" || job.etat === "attente" || job.clips.some((c) => c.etat === "rendu" || c.etat === "attente");
+  const busy = isActive(job) || job.clips.some((c) => c.etat === "rendu" || c.etat === "attente");
   S.timers.job = setTimeout(() => loadJob(id), busy ? 1500 : 8000);
 }
 
 function drawJob(job) {
   const v = $("#jobView");
   if (!v) return;
-  const active = job.etat === "en_cours" || job.etat === "attente";
+  const active = isActive(job);
   const ready = job.clips.filter((c) => c.etat === "pret").length;
-  const stepKeys = Object.keys(STEP_NAMES);
-  const cur = stepKeys.indexOf(job.etape);
-  const src = job.source.url ? `<a href="${esc(job.source.url)}" target="_blank" rel="noopener" class="faint">${esc(host(job.source.url) || "lien")}</a>` : esc(job.source.nom || "fichier");
+  const src = job.source.url
+    ? `<a href="${esc(job.source.url)}" target="_blank" rel="noopener">${esc(host(job.source.url) || "lien")} ${icon("external")}</a>`
+    : `<span>Fichier importé</span>`;
   v.innerHTML = `
-    <div class="proj-head">
-      <div class="row" style="gap:8px"><span class="state ${job.etat}">${STATE_NAMES[job.etat]}</span><span class="small faint">${src}${job.duree ? " · " + fmtTime(job.duree) : ""}${job.langue ? " · " + esc(job.langue.toUpperCase()) : ""}</span></div>
-      <h1>${esc(job.titre)}</h1>
+    <div class="page-head">
+      <div class="grow">
+        <span class="status"><span class="dot ${job.etat}"></span>${STATE_NAMES[job.etat] || job.etat}</span>
+        <h1 style="margin-top:6px">${esc(job.titre)}</h1>
+        <div class="meta">${src}${job.duree ? `<span>${tc(job.duree)}</span>` : ""}${job.langue ? `<span>${esc(job.langue.toUpperCase())}</span>` : ""}${job.clips.length ? `<span>${ready}/${job.clips.length} clips</span>` : ""}<span>${when(job.cree_le)}</span></div>
+      </div>
+      <div class="actions">
+        ${active ? `<button class="btn" data-act="cancel" type="button">${icon("x")}Annuler</button>` : ""}
+        ${!active && job.source_dispo && job.clips.length ? `<button class="btn" data-act="regen" type="button">${icon("wand")}Refaire la sélection</button>` : ""}
+        ${!active && (job.etat === "erreur" || job.etat === "annule") ? `<button class="btn" data-act="retry" type="button">${icon("refresh")}Réessayer</button>` : ""}
+        ${ready ? `<a class="btn btn-primary" href="${URLS.zip(job.id)}">${icon("download")}Exporter (.zip)</a>` : ""}
+        ${!active ? `<div class="menu-wrap"><button class="btn btn-icon" type="button" data-act="menu" aria-label="Plus d'actions" aria-expanded="false">${icon("more")}</button></div>` : ""}
+      </div>
     </div>
-    ${active ? `<div class="card">
-        <div class="row"><b class="grow">${job.etat === "attente" ? (job.position ? `En attente · position ${job.position}` : "En attente…") : esc(STEP_NAMES[job.etape] || "Préparation")}</b><span class="muted small">${Math.round(job.progression * 100)} %</span></div>
-        <div class="progress ${job.etat === "attente" ? "indeterminate" : ""}" style="margin-top:10px"><i style="width:${(job.progression * 100).toFixed(1)}%"></i></div>
-        <p class="small muted" style="margin:8px 0 0">${esc(job.message)}</p>
-        <div class="steps">${stepKeys.map((k, i) => `<div class="s ${i < cur ? "done" : i === cur ? "now" : ""}">${STEP_NAMES[k]}</div>`).join("")}</div>
-        <div class="row" style="margin-top:12px"><button class="btn btn-sm btn-danger" data-act="cancel" type="button">${icon("x")}Annuler</button><span class="small faint">Tu peux fermer cette page : le travail continue sur le PC.</span></div>
-      </div>` : ""}
-    ${job.etat === "erreur" ? `<div class="note err">${icon("x")}<div><b>Ça n'a pas marché.</b><br>${esc(job.erreur)}</div></div>` : ""}
-    ${(job.notes || []).map((n) => `<div class="note">${icon("spark")}<div>${esc(n)}</div></div>`).join("")}
-    ${!active ? `<div class="proj-actions">
-        ${ready ? `<a class="btn btn-primary" href="${URLS.zip(job.id)}">${icon("download")}Tout télécharger (${ready})</a>` : ""}
-        ${job.source_dispo && job.clips.length ? `<button class="btn" data-act="regen" type="button">${icon("wand")}Refaire la sélection</button>` : ""}
-        ${job.etat === "erreur" || job.etat === "annule" ? `<button class="btn" data-act="retry" type="button">${icon("refresh")}Réessayer</button>` : ""}
-        ${S.info.sur_pc ? `<button class="btn" data-act="folder" type="button">${icon("folder")}Ouvrir le dossier</button>` : ""}
-        ${job.source_dispo && job.etat === "termine" ? `<button class="btn btn-ghost" data-act="free" type="button" title="Supprime la vidéo source pour gagner de la place (les clips restent)">${icon("broom")}Libérer de l'espace</button>` : ""}
-        <button class="btn btn-ghost" data-act="delete" type="button">${icon("trash")}Supprimer</button>
-      </div>` : ""}
-    ${job.clips.length ? `<div class="row" style="margin-top:18px"><h2 class="grow">${job.clips.length} clips · classés par score viral</h2></div>
-      <div class="clips">${job.clips.map((c, i) => clipCard(job, c, i)).join("")}</div>` : ""}`;
-  $$("[data-act]", v).forEach((b) => b.addEventListener("click", () => jobAction(b.dataset.act)));
-  $$(".clip", v).forEach((el) => el.addEventListener("click", () => openSheet({ type: "clip", n: +el.dataset.n })));
+    <div class="stack">
+      ${active ? queuePanel(job) : ""}
+      ${job.etat === "erreur" ? `<div class="notice err">${icon("alert")}<div><b>Le projet a échoué.</b> ${esc(job.erreur)}</div></div>` : ""}
+      ${(job.notes || []).map((n) => `<div class="notice">${icon("info")}<div>${esc(n)}</div></div>`).join("")}
+      ${job.clips.length ? timelinePanel(job) : ""}
+      ${job.clips.length ? `<div class="row" style="margin-top:6px"><h2 class="grow">Clips</h2><span class="label">Classés par score viral</span></div>
+        <div class="clips">${job.clips.map((c, i) => clipCard(job, c, i)).join("")}</div>` : ""}
+    </div>`;
+  $$("[data-act]", v).forEach((b) => b.addEventListener("click", (e) => jobAction(b.dataset.act, e)));
+  $$(".clip", v).forEach((el) => {
+    el.addEventListener("click", () => openSheet({ type: "clip", n: +el.dataset.n }));
+    if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      el.addEventListener("mouseenter", () => hoverPlay(el, true));
+      el.addEventListener("mouseleave", () => hoverPlay(el, false));
+    }
+  });
+  $$(".tl-seg", v).forEach((b) => b.addEventListener("click", () => openSheet({ type: "clip", n: +b.dataset.n })));
+}
+
+function hoverPlay(el, on) {
+  const frame = $(".frame", el);
+  const c = S.job && S.job.clips.find((x) => x.n === +el.dataset.n);
+  const old = $("video", frame);
+  if (!on) { if (old) { old.pause(); old.remove(); } return; }
+  if (!c || c.etat !== "pret" || old) return;
+  const vid = document.createElement("video");
+  vid.muted = true; vid.loop = true; vid.playsInline = true; vid.preload = "auto";
+  vid.src = URLS.video(S.job.id, c.n, c.version);
+  frame.appendChild(vid);
+  vid.play().catch(() => vid.remove());
+}
+
+function queuePanel(job) {
+  const cur = STEPS.findIndex(([k]) => k === job.etape);
+  const waiting = job.etat === "attente";
+  const rows = STEPS.map(([k, label], i) => {
+    const state = waiting ? "" : i < cur ? "done" : i === cur ? "now" : "";
+    const detail = state === "done" ? "terminé" : state === "now" ? esc(job.message) : "";
+    return `<div class="qstep ${state}"><span class="ic">${state === "done" ? icon("check") : ""}</span><span class="name">${label}</span><span class="detail">${detail}</span></div>`;
+  }).join("");
+  return `<section class="panel">
+    <div class="panel-head"><h2 class="grow">${waiting ? (job.position ? `En file d'attente · position ${job.position}` : "En file d'attente") : "Traitement en cours"}</h2><span class="label hide-sm">Tu peux fermer cette page</span></div>
+    <div class="queue">${rows}</div>
+    <div class="qfoot"><div class="bar ${waiting ? "indet" : ""}"><i style="width:${(job.progression * 100).toFixed(1)}%"></i></div><span class="mono small">${Math.round(job.progression * 100)} %</span></div>
+  </section>`;
+}
+
+function timelinePanel(job) {
+  const total = job.duree_analyse || Math.max(job.duree || 0, ...job.clips.map((c) => c.fin)) || 1;
+  const off = job.clips.length ? offsetOf(job.clips[0]) : 0;
+  const wave = job.energie || [];
+  const n = wave.length;
+  const bars = n ? wave.map((h, i) => { const hh = Math.max(3, h * 86); return `<rect x="${i + 0.15}" y="${(100 - hh) / 2}" width="0.7" height="${hh}"/>`; }).join("") : "";
+  const segs = job.clips.map((c, i) => {
+    const l = (c.debut / total) * 100, w = Math.max(0.4, ((c.fin - c.debut) / total) * 100);
+    return `<button class="tl-seg" type="button" data-n="${c.n}" style="left:${l}%;width:${w}%" title="#${i + 1} · ${esc(c.titre)} · ${tc(c.debut + off)}–${tc(c.fin + off)}" aria-label="Clip ${i + 1} : ${esc(c.titre)}"><span>${i + 1}</span></button>`;
+  }).join("");
+  const steps = [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  const step = steps.find((s) => total / s <= 6) || 3600;
+  const ticks = [];
+  for (let t = 0; t <= total - step * 0.35; t += step) ticks.push(t);
+  const axis = ticks.map((t) => `<span style="left:${(t / total) * 100}%">${tc(t + off)}</span>`).join("") + `<span style="left:100%">${tc(total + off)}</span>`;
+  return `<section class="panel">
+    <div class="panel-head"><h2 class="grow">Vidéo source</h2><div class="tl-legend hide-sm"><span><i style="background:var(--wave)"></i>Volume</span><span><i style="background:var(--accent)"></i>Clip retenu</span></div></div>
+    <div class="timeline">
+      <div class="tl-track">${n ? `<svg class="wave" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>` : ""}${segs}</div>
+      <div class="tl-axis">${axis}</div>
+    </div>
+  </section>`;
 }
 
 function clipCard(job, c, i) {
   const ready = c.etat === "pret";
-  const poster = ready ? `style="background-image:url('${URLS.thumb(job.id, c.n, c.version)}')"` : "";
+  const bg = ready ? `style="background-image:url('${URLS.thumb(job.id, c.n, c.version)}')"` : "";
   let busy = "";
-  if (c.etat === "rendu") busy = `<div class="busy"><div><div class="ring" style="--v:${Math.round((c.progression || 0) * 100)}" data-l="${Math.round((c.progression || 0) * 100)}%"></div>Création…</div></div>`;
-  else if (c.etat === "attente") busy = `<div class="busy"><div>${icon("refresh")}<br>En attente</div></div>`;
-  else if (c.etat === "erreur") busy = `<div class="busy" style="color:#fca5a5">Échec<br><span class="small">Touche pour voir</span></div>`;
+  const p = Math.round((c.progression || 0) * 100);
+  if (c.etat === "rendu") busy = `<div class="busy"><span>Rendu ${p} %</span><div class="bar"><i style="width:${p}%"></i></div></div>`;
+  else if (c.etat === "attente") busy = `<div class="busy"><span>En attente</span></div>`;
+  else if (c.etat === "erreur") busy = `<div class="busy err"><span>Échec du rendu</span></div>`;
+  const off = offsetOf(c);
   return `<button class="clip" type="button" data-n="${c.n}">
-    <div class="poster" ${poster}>
-      <span class="score ${scoreClass(c.score)}">${c.score}</span>
-      <span class="rank">#${i + 1}</span>
-      <span class="dur">${fmtTime(c.duree)}</span>
-      ${busy}
-    </div>
-    <div class="ctitle">${esc(c.titre)}</div></button>`;
+    <div class="frame" ${bg}><span class="rank">#${i + 1}</span><span class="tc">${tc(c.duree)}</span>${busy}</div>
+    <div class="info">
+      <div class="cmeta"><span class="score ${scoreCls(c.score)}">${c.score}</span><span>${tc(c.debut + off)}–${tc(c.fin + off)}</span></div>
+      <div class="ctitle">${esc(c.titre)}</div>
+    </div></button>`;
 }
 
-async function jobAction(act) {
+async function jobAction(act, ev) {
   const job = S.job;
   if (!job) return;
   try {
-    if (act === "cancel") { await api("POST", `/api/projets/${job.id}/annuler`); toast("Annulation…"); }
-    else if (act === "retry") { await api("POST", `/api/projets/${job.id}/relancer`); toast("Relancé", "ok"); }
+    if (act === "menu") { toggleMenu(ev.currentTarget); return; }
+    if (act === "cancel") { await api("POST", `/api/projets/${job.id}/annuler`); toast("Annulation demandée"); }
+    else if (act === "retry") { await api("POST", `/api/projets/${job.id}/relancer`); toast("Projet relancé", "ok"); }
     else if (act === "folder") { await api("POST", `/api/projets/${job.id}/dossier`); }
     else if (act === "regen") { openSheet({ type: "regen" }); return; }
     else if (act === "free") {
-      if (!confirm("Supprimer la vidéo source de ce projet ?\nLes clips restent, mais tu ne pourras plus les modifier ni refaire la sélection.")) return;
+      if (!confirm("Supprimer la vidéo source de ce projet ?\nLes clips restent, mais tu ne pourras plus les modifier.")) return;
       const r = await api("POST", `/api/projets/${job.id}/liberer`);
-      toast(`${fmtSize(r.octets)} libérés`, "ok");
+      toast(`${size(r.octets)} libérés`, "ok");
     } else if (act === "delete") {
       if (!confirm("Supprimer ce projet et tous ses clips ?")) return;
       await api("DELETE", `/api/projets/${job.id}`);
@@ -562,123 +685,161 @@ async function jobAction(act) {
   } catch (e) { toast(e.message, "err"); }
 }
 
-/* ------------------------------------------------------------------ FEUILLES (fenêtres) */
+function toggleMenu(btn) {
+  const wrap = btn.parentElement;
+  const open = $(".menu", wrap);
+  if (open) { open.remove(); btn.setAttribute("aria-expanded", "false"); return; }
+  const job = S.job;
+  const m = document.createElement("div");
+  m.className = "menu"; m.setAttribute("role", "menu");
+  m.innerHTML = [
+    S.info.sur_pc ? `<button type="button" data-m="folder" role="menuitem">${icon("folder")}Ouvrir le dossier</button>` : "",
+    job.source_dispo && job.etat === "termine" ? `<button type="button" data-m="free" role="menuitem">${icon("broom")}Libérer de l'espace</button>` : "",
+    `<hr><button type="button" data-m="delete" class="danger" role="menuitem">${icon("trash")}Supprimer le projet</button>`,
+  ].join("");
+  wrap.appendChild(m);
+  btn.setAttribute("aria-expanded", "true");
+  $$("[data-m]", m).forEach((b) => b.addEventListener("click", () => { m.remove(); jobAction(b.dataset.m); }));
+  setTimeout(() => document.addEventListener("click", function close(e) {
+    if (!wrap.contains(e.target)) { m.remove(); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("click", close); }
+  }), 0);
+}
+
+/* ------------------------------------------------------------------ FENÊTRES */
 function openSheet(spec) {
   S.sheet = spec;
-  const root = $("#sheetRoot");
-  root.innerHTML = `<div class="sheet-wrap" id="sheetWrap"><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>`;
+  $("#sheetRoot").innerHTML = `<div class="sheet-wrap" id="sheetWrap"><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>`;
   $("#sheetWrap").addEventListener("click", (e) => { if (e.target.id === "sheetWrap") closeSheet(); });
-  document.addEventListener("keydown", escClose);
   document.body.style.overflow = "hidden";
   if (spec.type === "clip") drawClipSheet();
   else if (spec.type === "regen") drawRegenSheet();
   else if (spec.type === "phone") drawPhoneSheet();
 }
-function escClose(e) { if (e.key === "Escape") closeSheet(); }
 function closeSheet() {
   const vid = $("#sheet video");
   if (vid) { vid.pause(); vid.removeAttribute("src"); vid.load(); }
   $("#sheetRoot").innerHTML = "";
   S.sheet = null;
   document.body.style.overflow = "";
-  document.removeEventListener("keydown", escClose);
 }
-function sheetBar(title, extra = "") {
-  return `<div class="sheet-bar">${extra}<h2>${title}</h2><button class="btn btn-ghost btn-icon" type="button" data-close aria-label="Fermer">${icon("x")}</button></div>`;
-}
+const bar = (title, lead = "") =>
+  `<div class="sheet-bar">${lead}<h2>${title}</h2><button class="btn btn-ghost btn-icon" type="button" data-close aria-label="Fermer">${icon("x")}</button></div>`;
 
-/* ---- Clip ---- */
-function currentClip() {
-  return S.job && S.sheet ? S.job.clips.find((c) => c.n === S.sheet.n) : null;
-}
+/* ---- Inspecteur de clip ---- */
+const currentClip = () => (S.job && S.sheet ? S.job.clips.find((c) => c.n === S.sheet.n) : null);
 
 function drawClipSheet() {
   const job = S.job, c = currentClip();
   if (!c) { closeSheet(); return; }
   const idx = job.clips.indexOf(c);
   const prev = job.clips[idx - 1], next = job.clips[idx + 1];
-  const o = { ...job.options, ...(c.options || {}) };
-  const allText = `${c.description}\n\n${(c.hashtags || []).join(" ")}`;
-  const parts = Object.entries(c.details || {});
+  const off = offsetOf(c);
+  const tab = S.sheet.tab || "publier";
   const sh = $("#sheet");
-  sh.innerHTML = `${sheetBar(`Clip #${idx + 1}`, `<button class="btn btn-ghost btn-icon" data-go="${prev ? prev.n : ""}" ${prev ? "" : "disabled"} aria-label="Clip précédent" type="button">${icon("left")}</button><button class="btn btn-ghost btn-icon" data-go="${next ? next.n : ""}" ${next ? "" : "disabled"} aria-label="Clip suivant" type="button">${icon("right")}</button>`)}
-  <div class="clip-layout">
+  sh.innerHTML = `${bar(`Clip #${idx + 1} <span class="faint mono small">sur ${job.clips.length}</span>`,
+    `<button class="btn btn-ghost btn-icon" type="button" data-go="prev" ${prev ? "" : "disabled"} aria-label="Clip précédent">${icon("left")}</button><button class="btn btn-ghost btn-icon" type="button" data-go="next" ${next ? "" : "disabled"} aria-label="Clip suivant">${icon("right")}</button>`)}
+  <div class="sheet-body"><div class="inspector">
     <div>
       <div class="player" id="player">${playerInner(job, c)}</div>
-      <div class="grid-2" style="margin-top:10px">
+      <div class="player-actions">
         <a class="btn btn-primary ${c.etat === "pret" ? "" : "hidden"}" id="dlBtn" href="${URLS.download(job.id, c.n, c.version)}" download>${icon("download")}Télécharger</a>
         <button class="btn" type="button" id="copyAll">${icon("copy")}Copier le texte</button>
       </div>
-      <p class="small faint" style="text-align:center;margin:8px 0 0">Sur iPhone : ouvre la vidéo, puis Partager → Enregistrer la vidéo.</p>
     </div>
-    <div class="stack">
-      <div class="card">
-        <div class="score-box">
-          <div class="big-score ${scoreClass(c.score)}">${c.score}</div>
-          <div class="bars">${parts.map(([k, v]) => `<div class="bar"><span>${PART_NAMES[k] || k}</span><div class="progress"><i style="width:${v}%"></i></div><b>${v}</b></div>`).join("")}</div>
-        </div>
-        <p class="small muted" style="margin:12px 0 0">Passage de la vidéo : <b>${fmtTime(c.debut_source ?? c.debut)} → ${fmtTime((c.debut_source ?? c.debut) + c.duree)}</b> · ${fmtTime(c.duree)}${c.ia ? ' · <span class="tag-ia">IA</span>' : ""}</p>
-        ${c.note ? `<div class="note">${icon("spark")}<div>${esc(c.note)}</div></div>` : ""}
+    <div class="stack" style="align-content:start">
+      <div class="ins-head">
+        <span class="big ${""}">${c.score}</span>
+        <div style="display:grid;gap:2px"><span class="score ${scoreCls(c.score)}">Score viral</span><span class="of">${tc(c.debut + off)} → ${tc(c.fin + off)} · ${tc(c.duree)}${c.ia ? " · IA" : ""}</span></div>
       </div>
-      <div class="card stack">
-        <label class="field"><span>Titre</span><div class="copy-field"><input class="input" id="fTitle" value="${esc(c.titre)}"><button class="btn btn-ghost btn-icon btn-sm" type="button" data-copy="fTitle" aria-label="Copier le titre">${icon("copy")}</button></div></label>
-        <label class="field"><span>Description</span><div class="copy-field"><textarea class="input" id="fDesc" rows="5">${esc(c.description)}</textarea><button class="btn btn-ghost btn-icon btn-sm" type="button" data-copy="fDesc" aria-label="Copier la description">${icon("copy")}</button></div></label>
-        <label class="field"><span>Hashtags</span><div class="copy-field"><input class="input" id="fTags" value="${esc((c.hashtags || []).join(" "))}"><button class="btn btn-ghost btn-icon btn-sm" type="button" data-copy="fTags" aria-label="Copier les hashtags">${icon("copy")}</button></div></label>
-        <button class="btn btn-sm" type="button" id="saveMeta">${icon("check")}Enregistrer le texte</button>
+      <div class="tabs" role="tablist">
+        ${[["publier", "Publication"], ["modifier", "Montage"], ["score", "Analyse"]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("")}
       </div>
-      <details class="card more" id="editBox" style="margin-top:12px;border-top:1px solid var(--border)">
-        <summary style="padding:0">${icon("chev")}Modifier la vidéo du clip</summary>
-        <div class="stack" style="margin-top:14px">
-          <label class="field"><span>Accroche affichée au début</span><input class="input" id="fHook" value="${esc(c.hook)}" maxlength="90"></label>
-          <div class="grid-2">
-            <label class="field"><span>Style des sous-titres</span><select class="input" id="eStyle">${S.info.styles.map((s) => `<option value="${s.id}" ${o.style === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</select></label>
-            <label class="field"><span>Recadrage</span><select class="input" id="eCrop">${CROP_MODES.map((m) => `<option value="${m.id}" ${o.recadrage === m.id ? "selected" : ""}>${m.t}</option>`).join("")}</select></label>
-          </div>
-          <div class="grid-2">
-            <div class="field"><span>Début</span><div class="nudge"><button class="btn btn-sm btn-icon" type="button" data-nudge="debut:-1">−1</button><span class="val" id="vDeb">${fmtTime(c.debut_source ?? c.debut)}</span><button class="btn btn-sm btn-icon" type="button" data-nudge="debut:1">+1</button></div></div>
-            <div class="field"><span>Fin</span><div class="nudge"><button class="btn btn-sm btn-icon" type="button" data-nudge="fin:-1">−1</button><span class="val" id="vFin">${fmtTime((c.debut_source ?? c.debut) + c.duree)}</span><button class="btn btn-sm btn-icon" type="button" data-nudge="fin:1">+1</button></div></div>
-          </div>
-          <label class="field"><span>Texte des sous-titres (corrige une faute, le minutage est conservé)</span><textarea class="input" id="fWords" rows="6" placeholder="Chargement…"></textarea></label>
-          <button class="btn btn-primary" type="button" id="rerender">${icon("refresh")}Enregistrer et recréer le clip</button>
-          ${job.source_dispo ? "" : `<p class="small" style="color:#fca5a5;margin:0">La vidéo source a été supprimée : seul le texte peut être modifié.</p>`}
-        </div>
-      </details>
+      <div id="tabBody"></div>
     </div>
-  </div>`;
+  </div></div>`;
   S.sheet.edit = { debut: c.debut, fin: c.fin };
   S.sheet.version = c.version; S.sheet.etat = c.etat;
   $("[data-close]", sh).addEventListener("click", closeSheet);
-  $$("[data-go]", sh).forEach((b) => b.addEventListener("click", () => { if (b.dataset.go) { closePlayer(); S.sheet.n = +b.dataset.go; drawClipSheet(); } }));
-  $$("[data-copy]", sh).forEach((b) => b.addEventListener("click", () => copyText($("#" + b.dataset.copy).value)));
-  $("#copyAll").addEventListener("click", () => copyText(`${$("#fDesc").value}\n\n${$("#fTags").value}`, "Description + hashtags copiés"));
-  $("#saveMeta").addEventListener("click", () => saveClip(false));
-  $("#rerender").addEventListener("click", () => saveClip(true));
-  $$("[data-nudge]", sh).forEach((b) => b.addEventListener("click", () => {
-    const [k, d] = b.dataset.nudge.split(":");
-    const e = S.sheet.edit, off = (c.debut_source ?? c.debut) - c.debut;
-    e[k] = Math.max(0, +(e[k] + +d).toFixed(2));
-    if (e.fin - e.debut < 3) e[k] = k === "debut" ? e.fin - 3 : e.debut + 3;
-    $("#vDeb").textContent = fmtTime(e.debut + off); $("#vFin").textContent = fmtTime(e.fin + off);
+  $$("[data-go]", sh).forEach((b) => b.addEventListener("click", () => {
+    const target = b.dataset.go === "prev" ? prev : next;
+    if (!target) return;
+    const vid = $("#sheet video"); if (vid) vid.pause();
+    S.sheet.n = target.n; drawClipSheet();
   }));
-  $("#editBox").addEventListener("toggle", loadWords, { once: true });
-  void allText;
+  $$("[data-tab]", sh).forEach((b) => b.addEventListener("click", () => { S.sheet.tab = b.dataset.tab; $$("[data-tab]", sh).forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); }); drawTab(); }));
+  $("#copyAll").addEventListener("click", () => {
+    const d = $("#fDesc"), t = $("#fTags");
+    copyText(`${d ? d.value : c.description}\n\n${t ? t.value : (c.hashtags || []).join(" ")}`, "Description et hashtags copiés");
+  });
+  drawTab();
+}
+
+function drawTab() {
+  const job = S.job, c = currentClip();
+  if (!c) return;
+  const body = $("#tabBody");
+  const tab = S.sheet.tab || "publier";
+  const off = offsetOf(c);
+  if (tab === "publier") {
+    body.innerHTML = `<div class="stack">
+      <label class="field"><span class="label">Titre</span><div class="copyable"><input class="input" id="fTitle" value="${esc(c.titre)}"><button class="btn btn-ghost btn-icon" type="button" data-copy="fTitle" aria-label="Copier le titre">${icon("copy")}</button></div></label>
+      <label class="field"><span class="label">Description</span><div class="copyable"><textarea class="input" id="fDesc" rows="6">${esc(c.description)}</textarea><button class="btn btn-ghost btn-icon" type="button" data-copy="fDesc" aria-label="Copier la description">${icon("copy")}</button></div></label>
+      <label class="field"><span class="label">Hashtags</span><div class="copyable"><input class="input mono" id="fTags" value="${esc((c.hashtags || []).join(" "))}"><button class="btn btn-ghost btn-icon" type="button" data-copy="fTags" aria-label="Copier les hashtags">${icon("copy")}</button></div></label>
+      <div class="row"><button class="btn" type="button" id="saveMeta">${icon("check")}Enregistrer</button><span class="hint">Sur iPhone : ouvre la vidéo, puis Partager → Enregistrer la vidéo.</span></div>
+    </div>`;
+    $$("[data-copy]", body).forEach((b) => b.addEventListener("click", () => copyText($("#" + b.dataset.copy).value)));
+    $("#saveMeta").addEventListener("click", () => saveClip(false));
+  } else if (tab === "modifier") {
+    const o = { ...job.options, ...(c.options || {}) };
+    const e = S.sheet.edit;
+    body.innerHTML = `<div class="stack">
+      <label class="field"><span class="label">Accroche affichée au début</span><input class="input" id="fHook" value="${esc(c.hook)}" maxlength="90"></label>
+      <div class="grid-2">
+        <label class="field"><span class="label">Style des sous-titres</span><select class="input" id="eStyle">${S.info.styles.map((s) => `<option value="${s.id}" ${o.style === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Cadrage</span><select class="input" id="eCrop">${CROP.map((m) => `<option value="${m.id}" ${o.recadrage === m.id ? "selected" : ""}>${m.t}</option>`).join("")}</select></label>
+        <div class="field"><span class="label">Entrée</span><div class="nudge"><button type="button" data-nudge="debut:-1">−1 s</button><span class="val" id="vDeb">${tc(e.debut + off)}</span><button type="button" data-nudge="debut:1">+1 s</button></div></div>
+        <div class="field"><span class="label">Sortie</span><div class="nudge"><button type="button" data-nudge="fin:-1">−1 s</button><span class="val" id="vFin">${tc(e.fin + off)}</span><button type="button" data-nudge="fin:1">+1 s</button></div></div>
+      </div>
+      <label class="field"><span class="label">Texte des sous-titres</span><textarea class="input" id="fWords" rows="7" placeholder="Chargement…"></textarea></label>
+      <p class="hint">Corrige une faute de transcription : le minutage des mots inchangés est conservé.</p>
+      <div class="row"><button class="btn btn-primary" type="button" id="rerender">${icon("refresh")}Recréer le clip</button>
+      ${job.source_dispo ? "" : `<span class="err-text">La vidéo source a été supprimée : seul le texte peut être modifié.</span>`}</div>
+    </div>`;
+    $$("[data-nudge]", body).forEach((b) => b.addEventListener("click", () => {
+      const [k, d] = b.dataset.nudge.split(":");
+      e[k] = Math.max(0, +(e[k] + +d).toFixed(2));
+      if (e.fin - e.debut < 3) e[k] = k === "debut" ? e.fin - 3 : e.debut + 3;
+      $("#vDeb").textContent = tc(e.debut + off); $("#vFin").textContent = tc(e.fin + off);
+    }));
+    $("#rerender").addEventListener("click", () => saveClip(true));
+    loadWords();
+  } else {
+    const total = job.duree_analyse || job.duree || c.fin;
+    body.innerHTML = `<div class="stack">
+      <div class="breakdown">${Object.entries(c.details || {}).map(([k, v]) => `<div class="bd"><span>${(PARTS[k] || [k])[0]}</span><div class="bar ink"><i style="width:${v}%"></i></div><b>${v}</b><small>${(PARTS[k] || ["", ""])[1]}</small></div>`).join("")}</div>
+      <div class="field"><span class="label">Position dans la vidéo source</span>
+        <div class="minitl"><i style="left:${(c.debut / total) * 100}%;width:${((c.fin - c.debut) / total) * 100}%"></i></div>
+        <div class="ticks"><span>${tc(off)}</span><span>${tc(total + off)}</span></div></div>
+      ${c.recadrage_utilise ? `<p class="hint">Cadrage utilisé : ${esc(CROP_NAMES[c.recadrage_utilise] || c.recadrage_utilise)}.</p>` : ""}
+      ${c.note ? `<div class="notice">${icon("info")}<div>${esc(c.note)}</div></div>` : ""}
+    </div>`;
+  }
 }
 
 function playerInner(job, c) {
   if (c.etat === "pret") return `<video controls playsinline preload="metadata" poster="${URLS.thumb(job.id, c.n, c.version)}" src="${URLS.video(job.id, c.n, c.version)}"></video>`;
-  if (c.etat === "erreur") return `<div class="busy" style="color:#fca5a5">${esc(c.note || "Ce clip n'a pas pu être créé.")}</div>`;
+  if (c.etat === "erreur") return `<div class="busy">${esc(c.note || "Ce clip n'a pas pu être créé.")}</div>`;
   const p = Math.round((c.progression || 0) * 100);
-  return `<div class="busy"><div><div class="ring" style="--v:${p}" data-l="${p}%"></div>${c.etat === "rendu" ? "Création du clip…" : "En attente…"}</div></div>`;
+  return `<div class="busy"><span>${c.etat === "rendu" ? `Rendu ${p} %` : "En attente"}</span><div class="bar"><i style="width:${p}%"></i></div></div>`;
 }
-function closePlayer() { const vid = $("#sheet video"); if (vid) vid.pause(); }
 
 function refreshClipSheet() {
   const c = currentClip();
   if (!c || !S.sheet) return;
-  if (c.version !== S.sheet.version || c.etat !== S.sheet.etat || c.etat === "rendu") {
-    const changed = c.version !== S.sheet.version || c.etat !== S.sheet.etat;
+  const changed = c.version !== S.sheet.version || c.etat !== S.sheet.etat;
+  if (changed || c.etat === "rendu") {
     S.sheet.version = c.version; S.sheet.etat = c.etat;
-    if (changed || c.etat === "rendu") $("#player").innerHTML = playerInner(S.job, c);
+    $("#player").innerHTML = playerInner(S.job, c);
     const dl = $("#dlBtn");
     if (dl) { dl.classList.toggle("hidden", c.etat !== "pret"); dl.href = URLS.download(S.job.id, c.n, c.version); }
     if (changed && c.etat === "pret") toast("Clip mis à jour", "ok");
@@ -698,7 +859,8 @@ async function loadWords() {
 async function saveClip(render) {
   const c = currentClip();
   if (!c) return;
-  const body = { titre: $("#fTitle").value, description: $("#fDesc").value, hashtags: $("#fTags").value, rendre: render };
+  const body = { rendre: render };
+  if ($("#fTitle")) Object.assign(body, { titre: $("#fTitle").value, description: $("#fDesc").value, hashtags: $("#fTags").value });
   if (render) {
     body.hook = $("#fHook").value;
     body.options = { style: $("#eStyle").value, recadrage: $("#eCrop").value };
@@ -719,22 +881,24 @@ async function saveClip(render) {
 function drawRegenSheet() {
   const o = { ...S.job.options };
   const sh = $("#sheet");
-  sh.innerHTML = `${sheetBar("Refaire la sélection")}
-    <p class="muted" style="margin-top:0">ClipForge garde la transcription (pas besoin de tout refaire) et choisit de nouveaux moments avec ces réglages. Les clips actuels seront remplacés.</p>
-    <div class="stack">
-      <div><h3>Nombre de clips</h3><div class="slider-row"><input type="range" id="rNb" min="7" max="30" value="${o.nb_clips}"><span class="val" id="rNbV">${o.nb_clips}</span></div></div>
-      <div><h3>Durée</h3><div class="slider-row"><input type="range" id="rDur" min="15" max="90" step="5" value="${o.duree}"><span class="val" id="rDurV">${o.duree}<small> s</small></span></div></div>
+  sh.style.maxWidth = "520px";
+  sh.innerHTML = `${bar("Refaire la sélection")}
+    <div class="sheet-body stack">
+      <p class="muted" style="margin:0">La transcription est réutilisée : seuls le choix des moments et le rendu sont refaits. Les clips actuels seront remplacés.</p>
+      <div class="field"><div class="label">Nombre de clips <span class="val mono" id="rNbV">${o.nb_clips}</span></div><input type="range" id="rNb" min="7" max="30" value="${o.nb_clips}"></div>
+      <div class="field"><div class="label">Durée visée <span class="val mono" id="rDurV">${o.duree} s</span></div><input type="range" id="rDur" min="15" max="90" step="5" value="${o.duree}"></div>
       <div class="grid-2">
-        <label class="field"><span>Recadrage</span><select class="input" id="rCrop">${CROP_MODES.map((m) => `<option value="${m.id}" ${o.recadrage === m.id ? "selected" : ""}>${m.t}</option>`).join("")}</select></label>
-        <label class="field"><span>Sous-titres</span><select class="input" id="rStyle">${S.info.styles.map((s) => `<option value="${s.id}" ${o.style === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Cadrage</span><select class="input" id="rCrop">${CROP.map((m) => `<option value="${m.id}" ${o.recadrage === m.id ? "selected" : ""}>${m.t}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Sous-titres</span><select class="input" id="rStyle">${S.info.styles.map((s) => `<option value="${s.id}" ${o.style === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</select></label>
       </div>
-      <button class="btn btn-primary btn-xl" id="rGo" type="button">${icon("wand")}Lancer la nouvelle sélection</button>
+      <div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close2>Annuler</button><button class="btn btn-primary" id="rGo" type="button">${icon("wand")}Lancer</button></div>
     </div>`;
   $("[data-close]", sh).addEventListener("click", closeSheet);
+  $("[data-close2]", sh).addEventListener("click", closeSheet);
   const nb = $("#rNb"), dur = $("#rDur");
-  [nb, dur].forEach(setRangeFill);
-  nb.addEventListener("input", () => { $("#rNbV").textContent = nb.value; setRangeFill(nb); });
-  dur.addEventListener("input", () => { $("#rDurV").innerHTML = `${dur.value}<small> s</small>`; setRangeFill(dur); });
+  [nb, dur].forEach(fill);
+  nb.addEventListener("input", () => { $("#rNbV").textContent = nb.value; fill(nb); });
+  dur.addEventListener("input", () => { $("#rDurV").textContent = dur.value + " s"; fill(dur); });
   $("#rGo").addEventListener("click", async () => {
     try {
       await api("POST", `/api/projets/${S.job.id}/regenerer`, { options: { nb_clips: +nb.value, duree: +dur.value, recadrage: $("#rCrop").value, style: $("#rStyle").value } });
@@ -747,56 +911,57 @@ function drawRegenSheet() {
 function drawPhoneSheet() {
   const u = S.info.urls;
   const sh = $("#sheet");
-  sh.innerHTML = `${sheetBar("Ouvrir sur ton téléphone")}
-    ${u.telephone ? `<div class="qr"><img src="${URLS.qr()}" alt="QR code pour ouvrir ClipForge sur le téléphone"></div>
-    <ol class="muted" style="padding-left:20px;line-height:1.7">
-      <li>Connecte ton téléphone au <b>même Wi-Fi</b> que ce PC.</li>
-      <li>Ouvre l'appareil photo et <b>scanne le QR code</b>.</li>
-      <li>Astuce : « Ajouter à l'écran d'accueil » pour l'ouvrir comme une appli.</li>
-    </ol>
-    <div class="url-box">${esc(u.telephone)}</div>
-    <p class="small faint">Ça ne s'ouvre pas ? Autorise Python dans le pare-feu Windows (réseau privé) puis réessaie. Le lien contient une clé secrète : ne le partage pas.</p>`
-    : `<p class="muted">Aucun réseau Wi-Fi détecté sur ce PC. Connecte-le au Wi-Fi puis relance ClipForge.</p>`}`;
+  sh.style.maxWidth = "440px";
+  sh.innerHTML = `${bar("Ouvrir sur le téléphone")}
+    <div class="sheet-body">
+    ${u.telephone ? `<div class="qr"><img src="${URLS.qr()}" alt="QR code d'accès à ClipForge"></div>
+      <ol class="steps"><li>Connecte le téléphone au <b>même Wi-Fi</b> que ce PC.</li><li>Scanne le QR code avec l'appareil photo.</li><li>Dans le navigateur : « Ajouter à l'écran d'accueil ».</li></ol>
+      <div class="code" style="margin-top:14px">${esc(u.telephone)}</div>
+      <p class="hint" style="margin-top:10px">Le lien contient une clé d'accès personnelle : ne le partage pas. Si la page ne s'ouvre pas, autorise ClipForge dans le pare-feu Windows (relance installer.bat).</p>`
+    : `<p class="muted">Ce PC n'est connecté à aucun Wi-Fi. Connecte-le puis relance ClipForge.</p>`}
+    </div>`;
   $("[data-close]", sh).addEventListener("click", closeSheet);
 }
 
 /* ------------------------------------------------------------------ RÉGLAGES */
 async function renderSettings() {
-  app.innerHTML = `<h1>Réglages</h1><div id="setView"><div class="empty">Chargement…</div></div>`;
+  app.innerHTML = `<div class="page-head"><div class="grow"><h1>Réglages</h1></div></div><div id="setView"><div class="empty">Chargement…</div></div>`;
   let s;
-  try { s = await api("GET", "/api/reglages"); } catch (e) { $("#setView").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { s = await api("GET", "/api/reglages"); } catch (e) { $("#setView").innerHTML = `<div class="panel empty">${esc(e.message)}</div>`; return; }
   const hw = S.info.materiel || {};
-  $("#setView").innerHTML = `
-  <div class="create-grid">
-    <div class="create-col">
-      <section class="card stack">
-        <div class="card-head" style="margin:0"><h2 class="grow">${icon("spark")} Gemini (optionnel)</h2>${s.gemini_configuree ? `<span class="state termine">Clé active</span>` : `<span class="state">Désactivé</span>`}</div>
-        <p class="muted small" style="margin:0">ClipForge marche à 100 % sans clé. Avec une clé <b>gratuite</b> Google Gemini, l'IA donne son avis sur les moments choisis et écrit des titres plus accrocheurs. Crée ta clé sur <b>aistudio.google.com</b> → « Get API key ».</p>
-        <label class="field"><span>Clé API Gemini${s.gemini_configuree ? ` (enregistrée, finit par ${esc(s.gemini_fin)})` : ""}</span><input class="input" id="gKey" type="password" autocomplete="off" placeholder="${s.gemini_configuree ? "•••••••• (laisse vide pour garder)" : "Colle ta clé ici"}"></label>
-        <label class="field"><span>Modèle (laisse vide pour automatique)</span><input class="input" id="gModel" value="${esc(s.gemini_model)}" placeholder="gemini-flash-latest" autocapitalize="off"></label>
-        <div class="row"><button class="btn btn-primary btn-sm" id="gSave" type="button">${icon("check")}Enregistrer</button><button class="btn btn-sm" id="gTest" type="button">Tester</button>${s.gemini_configuree ? `<button class="btn btn-ghost btn-sm" id="gDel" type="button">${icon("trash")}Retirer la clé</button>` : ""}</div>
-      </section>
-      <section class="card stack">
-        <h2>Téléchargements</h2>
-        <label class="field"><span>Cookies du navigateur (vidéos qui demandent une connexion)</span>
-          <select class="input" id="cookies">${[["", "Ne pas utiliser (conseillé)"], ["firefox", "Firefox"], ["edge", "Microsoft Edge"], ["chrome", "Google Chrome"], ["brave", "Brave"], ["opera", "Opera"]].map(([v, l]) => `<option value="${v}" ${s.cookies_navigateur === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <p class="small faint" style="margin:0">Utile si YouTube répond « confirme que tu n'es pas un robot ». Connecte-toi au site dans ce navigateur (Firefox marche le mieux ; Chrome doit être fermé).</p>
-      </section>
-    </div>
-    <div class="create-col">
-      <section class="card">
-        <h2 style="margin-bottom:12px">Ton PC</h2>
+  const theme = store.get("localStorage", "cf_theme") || "auto";
+  $("#setView").innerHTML = `<div class="settings">
+    <section class="panel">
+      <div class="panel-head"><h2 class="grow">Intelligence artificielle</h2>${s.gemini_configuree ? `<span class="pill"><span class="dot termine"></span>Gemini actif</span>` : `<span class="pill">Mode local</span>`}</div>
+      <div class="srow"><div class="lbl">Clé API Gemini<small>Optionnel et gratuit. Sans clé, ClipForge fonctionne entièrement en local. Crée une clé sur aistudio.google.com → Get API key.</small></div>
+        <div class="stack">
+          <input class="input mono" id="gKey" type="password" autocomplete="off" placeholder="${s.gemini_configuree ? `Clé enregistrée (…${esc(s.gemini_fin)})` : "Colle ta clé"}">
+          <input class="input mono" id="gModel" value="${esc(s.gemini_model)}" placeholder="Modèle : automatique" autocapitalize="off">
+          <div class="row"><button class="btn btn-primary" id="gSave" type="button">Enregistrer</button><button class="btn" id="gTest" type="button">Tester</button>${s.gemini_configuree ? `<button class="btn btn-ghost btn-danger" id="gDel" type="button">Retirer la clé</button>` : ""}</div>
+        </div></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2 class="grow">Téléchargement</h2></div>
+      <div class="srow"><div class="lbl">Cookies du navigateur<small>Pour les vidéos qui demandent une connexion (« confirme que tu n'es pas un robot »). Firefox fonctionne le mieux ; Chrome doit être fermé.</small></div>
+        <select class="input" id="cookies">${[["", "Ne pas utiliser"], ["firefox", "Firefox"], ["edge", "Microsoft Edge"], ["chrome", "Google Chrome"], ["brave", "Brave"], ["opera", "Opera"]].map(([v, l]) => `<option value="${v}" ${s.cookies_navigateur === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2 class="grow">Apparence</h2></div>
+      <div class="srow"><div class="lbl">Thème<small>Automatique suit le réglage du téléphone ou de Windows.</small></div>
+        <div class="seg" id="theme">${[["auto", "Automatique"], ["light", "Clair"], ["dark", "Sombre"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${theme === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2 class="grow">Cet ordinateur</h2></div>
+      <div class="srow"><div class="lbl">Matériel détecté<small>${hw.cuda || (hw.encoder && hw.encoder !== "libx264") ? "La carte graphique est utilisée automatiquement." : "Pas de carte graphique compatible : tout tourne sur le processeur. Choisis la transcription Rapide sur un petit PC."}</small></div>
         <dl class="kv">
-          <dt>Transcription</dt><dd>${esc(hw.transcription || "Détection…")}</dd>
-          <dt>Encodage vidéo</dt><dd>${esc(hw.encodage || "Détection…")}</dd>
-          ${hw.gpu ? `<dt>Carte graphique</dt><dd>${esc(hw.gpu)}</dd>` : ""}
+          <dt>Transcription</dt><dd>${esc(hw.transcription || "détection…")}</dd>
+          <dt>Encodage</dt><dd>${esc(hw.encodage || "détection…")}</dd>
+          ${hw.gpu ? `<dt>Carte</dt><dd>${esc(hw.gpu)}</dd>` : ""}
           <dt>Processeur</dt><dd>${hw.threads || "?"} cœurs</dd>
           <dt>Version</dt><dd>ClipForge ${esc(S.info.version)}</dd>
-        </dl>
-        ${hw.cuda || (hw.encoder && hw.encoder !== "libx264") ? "" : `<p class="small faint" style="margin:12px 0 0">Aucune carte graphique compatible trouvée : tout fonctionne sur le processeur, juste plus lentement. Astuce : choisis la transcription « Rapide ».</p>`}
-      </section>
-      ${S.info.sur_pc ? `<section class="card"><h2 style="margin-bottom:6px">Sur ton téléphone</h2><p class="muted small" style="margin:0 0 6px">Scanne ce QR code avec ton téléphone connecté au même Wi-Fi.</p><div class="qr" style="width:200px"><img src="${URLS.qr()}" alt="QR code d'accès"></div></section>` : ""}
-    </div>
+        </dl></div>
+      ${S.info.sur_pc ? `<div class="srow"><div class="lbl">Téléphone<small>Même Wi-Fi que ce PC, puis scanne le QR code.</small></div><div><button class="btn" id="qrBtn" type="button">${icon("phone")}Afficher le QR code</button></div></div>` : ""}
+    </section>
   </div>`;
   $("#gSave").addEventListener("click", async () => {
     const key = $("#gKey").value.trim();
@@ -812,23 +977,31 @@ async function renderSettings() {
   const del = $("#gDel");
   if (del) del.addEventListener("click", async () => { await api("POST", "/api/reglages", { gemini_key: "" }); toast("Clé retirée", "ok"); S.info = await api("GET", "/api/info"); renderSettings(); });
   $("#cookies").addEventListener("change", async (e) => { try { await api("POST", "/api/reglages", { cookies_navigateur: e.target.value }); toast("Enregistré", "ok"); } catch (er) { toast(er.message, "err"); } });
+  $("#theme").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    $$("#theme [data-v]").forEach((x) => x.classList.toggle("on", x === b));
+    if (b.dataset.v === "auto") store.del("localStorage", "cf_theme"); else store.set("localStorage", "cf_theme", b.dataset.v);
+    applyTheme(b.dataset.v);
+  });
+  const qb = $("#qrBtn");
+  if (qb) qb.addEventListener("click", () => openSheet({ type: "phone" }));
 }
 
-/* ------------------------------------------------------------------ illustrations */
-function phone(inner) {
-  return `<svg viewBox="0 0 60 100" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="cp${inner.length}"><rect x="4" y="4" width="52" height="92" rx="8"/></clipPath></defs><g clip-path="url(#cp${inner.length})">${inner}</g><rect x="4" y="4" width="52" height="92" rx="8" fill="none" stroke="#9b9bb0" stroke-width="2.5"/></svg>`;
+/* ------------------------------------------------------------------ schémas de cadrage */
+function frame(inner) {
+  return `<svg viewBox="0 0 40 64" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">${inner}<rect x="1" y="1" width="38" height="62" rx="5"/></svg>`;
 }
-function svgFace() {
-  return phone(`<rect x="0" y="0" width="60" height="100" fill="#242432"/><circle cx="30" cy="40" r="11" fill="#ff8a1f"/><path d="M10 92c2-18 12-26 20-26s18 8 20 26z" fill="#ff8a1f"/><path d="M14 22h-4v-4M46 22h4v-4M14 60h-4v4M46 60h4v4" stroke="#fff" stroke-width="2" fill="none"/>`);
+function illFace() {
+  return frame(`<circle cx="20" cy="27" r="7"/><path d="M8 63c1-12 6-18 12-18s11 6 12 18"/><path d="M9 14V10h4M31 14V10h-4M9 40v4h4M31 40v4h-4" stroke="var(--accent)"/>`);
 }
-function svgBlur() {
-  return phone(`<rect x="0" y="0" width="60" height="100" fill="#3b2a4a"/><circle cx="18" cy="24" r="14" fill="#5b3a6e" opacity=".8"/><circle cx="44" cy="78" r="16" fill="#5b3a6e" opacity=".8"/><rect x="4" y="36" width="52" height="29" fill="#ff8a1f"/><circle cx="30" cy="47" r="5" fill="#fff"/><path d="M20 65c2-7 6-10 10-10s8 3 10 10z" fill="#fff"/>`);
+function illBlur() {
+  return frame(`<rect x="1" y="1" width="38" height="62" rx="5" fill="currentColor" opacity=".12" stroke="none"/><rect x="1" y="23" width="38" height="20" fill="var(--panel)" stroke="var(--accent)"/><circle cx="20" cy="31" r="3"/><path d="M14 43c1-4 3-6 6-6s5 2 6 6"/>`);
 }
-function svgSplit() {
-  return phone(`<rect x="0" y="0" width="60" height="58" fill="#2d5a87"/><path d="M22 26h16a6 6 0 0 1 0 12H22a6 6 0 0 1 0-12z" fill="#fff"/><circle cx="25" cy="32" r="1.8" fill="#2d5a87"/><circle cx="35" cy="32" r="1.8" fill="#2d5a87"/><rect x="0" y="58" width="60" height="42" fill="#ff8a1f"/><circle cx="30" cy="74" r="7" fill="#fff"/><path d="M18 100c2-10 7-14 12-14s10 4 12 14z" fill="#fff"/><rect x="0" y="57" width="60" height="2" fill="#0a0a0f"/>`);
+function illSplit() {
+  return frame(`<path d="M1 38h38" stroke="var(--accent)"/><rect x="11" y="15" width="18" height="10" rx="5"/><path d="M15 20h3M16.5 18.5v3"/><circle cx="25" cy="20" r=".6" fill="currentColor"/><circle cx="20" cy="48" r="4.5"/><path d="M12 63c1-6 4-9 8-9s7 3 8 9"/>`);
 }
-function svgCenter() {
-  return phone(`<rect x="0" y="0" width="60" height="100" fill="#242432"/><rect x="14" y="4" width="32" height="92" fill="#ff8a1f" opacity=".3"/><circle cx="30" cy="44" r="9" fill="#ff8a1f"/><path d="M14 92c2-16 9-24 16-24s14 8 16 24z" fill="#ff8a1f"/><path d="M30 8v8M30 84v8" stroke="#fff" stroke-width="2" stroke-dasharray="2 2"/>`);
+function illCenter() {
+  return frame(`<path d="M20 4v6M20 54v6" stroke="var(--accent)" stroke-dasharray="2 2"/><circle cx="20" cy="27" r="6"/><path d="M10 54c1-9 5-14 10-14s9 5 10 14"/>`);
 }
 
 boot();

@@ -507,13 +507,12 @@ def style_preview(style_id: str, color: str = "") -> Image.Image:
     page = r.pages[0]
     img = r._render_page(page, 1, 0.5 if r.style.mode != "reveal" else 5.0)
     W, H = 720, 360
-    bg = Image.new("RGB", (W, H))
-    grad = np.linspace(0, 1, H)[:, None]
-    arr = np.zeros((H, W, 3), dtype=np.float32)
-    arr[..., 0] = 34 + 40 * grad
-    arr[..., 1] = 30 + 20 * grad
-    arr[..., 2] = 48 + 60 * (1 - grad)
-    bg = Image.fromarray(arr.astype(np.uint8)).convert("RGBA")
+    # fond neutre façon image vidéo : gris graphite avec léger vignettage
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    vign = 1 - 0.55 * (((xx / W - 0.5) ** 2) * 1.6 + ((yy / H - 0.5) ** 2) * 2.2)
+    base = np.array([44, 46, 52], dtype=np.float32)  # RVB
+    arr = base[None, None, :] * vign[..., None]
+    bg = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
     scale = min(1.0, (W - 40) / img.width, (H - 40) / img.height)
     img = img.resize((int(img.width * scale), int(img.height * scale)), Image.LANCZOS)
     bg.paste(img, ((W - img.width) // 2, (H - img.height) // 2), img)

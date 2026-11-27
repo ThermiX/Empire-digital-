@@ -179,7 +179,7 @@ def style_png(style_id: str, couleur: str = ""):
     if style_id not in captions.STYLES:
         raise HTTPException(404, "Style inconnu")
     couleur = couleur if (len(couleur) == 7 and couleur.startswith("#")) else ""
-    cache = config.DATA / "apercus" / f"{style_id}{couleur.strip('#')}.png"
+    cache = config.DATA / "apercus" / f"v2-{style_id}{couleur.strip('#')}.png"
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
         captions.style_preview(style_id, couleur).save(cache, optimize=True)

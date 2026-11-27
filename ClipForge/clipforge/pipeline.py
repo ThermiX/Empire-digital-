@@ -87,6 +87,7 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
         sentences = analysis.build_sentences(words)
         tl = analysis.audio_timeline(d / "audio.wav", words, sentences, cancel)
         _check(cancel)
+        jm.update(jid, energie=analysis.energy_profile(tl), duree_analyse=round(tl.duration, 2))
         n = opts["nb_clips"]
         target = selection.effective_target(tl.duration, n, opts["duree"])
         if target < opts["duree"] - 1:

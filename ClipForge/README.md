@@ -112,7 +112,8 @@ ClipForge/
 
 ## Licences
 
-- Polices Poppins, Anton, Bangers, Bebas Neue : SIL Open Font License (`assets/fonts`).
+- Polices des sous-titres Poppins, Anton, Bangers, Bebas Neue : SIL Open Font License (`assets/fonts`).
+- Polices de l'interface Geist et Geist Mono : SIL Open Font License (`web/fonts`).
 - Emojis : Twemoji, CC-BY 4.0 (`assets/emojis/LICENCE.txt`).
 - Détection de visage : YuNet (OpenCV Zoo, MIT) et MediaPipe (Google, Apache 2.0).
 - Transcription : faster-whisper / Whisper (MIT). Téléchargement : yt-dlp (Unlicense). FFmpeg fourni par imageio-ffmpeg.
