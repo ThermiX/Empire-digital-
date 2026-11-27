@@ -1,4 +1,4 @@
-# Dépendances de ClipForge (installées automatiquement par installer.bat)
+# Dépendances de Kairos (installées automatiquement par installer.bat)
 fastapi>=0.110
 uvicorn[standard]>=0.27
 yt-dlp[default,curl-cffi]

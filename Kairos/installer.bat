@@ -2,11 +2,11 @@
 chcp 65001 >nul
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Installation de ClipForge
+title Installation de Kairos
 color 0F
 echo.
 echo  ==========================================================
-echo    CLIPFORGE - Installation (5 a 15 minutes, une seule fois)
+echo    KAIROS - Installation (5 a 15 minutes, une seule fois)
 echo  ==========================================================
 echo.
 
@@ -49,7 +49,7 @@ rem 4. Carte graphique NVIDIA (optionnel)
 rem ---------------------------------------------------------------
 where nvidia-smi >nul 2>&1
 if errorlevel 1 (
-  echo  [4/6] Pas de carte NVIDIA detectee : ClipForge utilisera le processeur.
+  echo  [4/6] Pas de carte NVIDIA detectee : Kairos utilisera le processeur.
 ) else (
   echo  [4/6] Carte NVIDIA detectee : installation des librairies CUDA - environ 1 Go...
   "%VPY%" -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10" --disable-pip-version-check -q
@@ -60,25 +60,25 @@ rem ---------------------------------------------------------------
 rem 5. FFmpeg, modeles de visage, modele de transcription
 rem ---------------------------------------------------------------
 echo  [5/6] Preparation de FFmpeg et des modeles d'IA...
-"%VPY%" -m clipforge --setup
+"%VPY%" -m kairos --setup
 
 rem ---------------------------------------------------------------
 rem 6. Raccourci Bureau + pare-feu pour le telephone
 rem ---------------------------------------------------------------
 echo  [6/6] Raccourci sur le Bureau et acces depuis le telephone...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'ClipForge.lnk')); $s.TargetPath=(Join-Path '%~dp0' 'lancer.bat'); $s.WorkingDirectory='%~dp0'; $s.IconLocation=(Join-Path '%~dp0' 'assets\clipforge.ico'); $s.Save()" >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Kairos.lnk')); $s.TargetPath=(Join-Path '%~dp0' 'lancer.bat'); $s.WorkingDirectory='%~dp0'; $s.IconLocation=(Join-Path '%~dp0' 'assets\kairos.ico'); $s.Save()" >nul 2>&1
 echo        Windows va peut-etre demander une autorisation : clique sur OUI
-echo        pour que ton telephone puisse ouvrir ClipForge sur le Wi-Fi.
-powershell -NoProfile -Command "Start-Process cmd -Verb RunAs -WindowStyle Hidden -ArgumentList '/c netsh advfirewall firewall delete rule name=ClipForge & netsh advfirewall firewall add rule name=ClipForge dir=in action=allow protocol=TCP localport=8765-8775 profile=any'" >nul 2>&1
+echo        pour que ton telephone puisse ouvrir Kairos sur le Wi-Fi.
+powershell -NoProfile -Command "Start-Process cmd -Verb RunAs -WindowStyle Hidden -ArgumentList '/c netsh advfirewall firewall delete rule name=Kairos & netsh advfirewall firewall add rule name=Kairos dir=in action=allow protocol=TCP localport=8765-8775 profile=any'" >nul 2>&1
 
 echo.
 echo  ==========================================================
 echo    Installation terminee !
 echo    Pour demarrer : double-clique sur lancer.bat
-echo    ou sur le raccourci ClipForge du Bureau.
+echo    ou sur le raccourci Kairos du Bureau.
 echo  ==========================================================
 echo.
-choice /c ON /n /m "  Lancer ClipForge maintenant ? [O = oui / N = non] "
+choice /c ON /n /m "  Lancer Kairos maintenant ? [O = oui / N = non] "
 if errorlevel 2 goto :eof
 start "" "%~dp0lancer.bat"
 goto :eof

@@ -1,4 +1,4 @@
-Modèles de détection de visage utilisés par ClipForge (fournis pour marcher hors ligne)
+Modèles de détection de visage utilisés par Kairos (fournis pour marcher hors ligne)
 
 - face_detection_yunet_2023mar.onnx : détecteur de visages YuNet (OpenCV Zoo, licence MIT)
   https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet

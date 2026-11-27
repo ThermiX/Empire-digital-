@@ -1,4 +1,4 @@
-/* ClipForge — interface locale (HTML/JS sans dépendance, fonctionne hors ligne) */
+/* Kairos — interface locale (HTML/JS sans dépendance, fonctionne hors ligne) */
 "use strict";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -6,7 +6,7 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const app = $("#app");
 
 /* Adresses des fichiers servis par le PC (remplaçables pour un aperçu hors ligne) */
-const URLS = window.CF_URLS || {
+const URLS = window.KAIROS_URLS || {
   style: (id) => `/api/styles/${id}.png`,
   thumb: (jid, n, v) => `/api/projets/${jid}/clips/${n}/miniature${v ? `?v=${v}` : ""}`,
   video: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?v=${v}`,
@@ -36,6 +36,7 @@ const STEPS = [
 const STEP_SHORT = { telechargement: "Téléchargement", transcription: "Transcription", analyse: "Analyse", rendu: "Rendu" };
 const STATE_NAMES = { attente: "En file d'attente", en_cours: "En cours", termine: "Terminé", erreur: "Échec", annule: "Annulé" };
 const PARTS = {
+  revus: ["Les plus revus", "Passages que les spectateurs YouTube rejouent le plus (courbe « Moments les plus revus »)."],
   hook: ["Accroche", "Force de la première phrase (question, chiffre, phrase choc) et énergie des 3 premières secondes."],
   energie: ["Énergie", "Pics de volume et cris, comparés au reste de la vidéo."],
   emotion: ["Émotion", "Rires, réactions et sons forts sans paroles."],
@@ -87,7 +88,7 @@ async function api(method, url, body) {
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   let res;
   try { res = await fetch(url, opt); } catch {
-    throw new Error("ClipForge ne répond pas. Vérifie que la fenêtre de ClipForge est toujours ouverte sur le PC.");
+    throw new Error("Kairos ne répond pas. Vérifie que la fenêtre de Kairos est toujours ouverte sur le PC.");
   }
   let data = null;
   try { data = await res.json(); } catch { /* réponse vide */ }
@@ -205,7 +206,7 @@ function renderCreate() {
   app.innerHTML = `
   <div class="page-head"><div class="grow">
     <h1>Nouveau projet</h1>
-    <p class="sub">Colle un lien ou importe une vidéo. ClipForge transcrit, trouve les meilleurs moments et sort au moins 7 clips verticaux sous-titrés.</p>
+    <p class="sub">Colle un lien ou importe une vidéo. Kairos transcrit, trouve les meilleurs moments et sort au moins 7 clips verticaux sous-titrés.</p>
   </div></div>
 
   <div class="compose">
@@ -495,7 +496,7 @@ function drawJobs() {
     meta.innerHTML = `<span>${S.jobs.length} projet${S.jobs.length > 1 ? "s" : ""}</span>${act ? `<span>${act} en cours</span>` : ""}`;
   }
   if (!S.jobs.length) {
-    list.innerHTML = `<div class="panel empty"><div class="ic">${icon("film")}</div><h2>Aucun projet pour l'instant</h2><p>Colle le lien d'une vidéo longue : ClipForge en tire au moins 7 clips verticaux.</p><a class="btn btn-primary" href="#creer">${icon("plus")}Nouveau projet</a></div>`;
+    list.innerHTML = `<div class="panel empty"><div class="ic">${icon("film")}</div><h2>Aucun projet pour l'instant</h2><p>Colle le lien d'une vidéo longue : Kairos en tire au moins 7 clips verticaux.</p><a class="btn btn-primary" href="#creer">${icon("plus")}Nouveau projet</a></div>`;
     return;
   }
   list.innerHTML = `
@@ -623,6 +624,12 @@ function timelinePanel(job) {
   const wave = job.energie || [];
   const n = wave.length;
   const bars = n ? wave.map((h, i) => { const hh = Math.max(3, h * 86); return `<rect x="${i + 0.15}" y="${(100 - hh) / 2}" width="0.7" height="${hh}"/>`; }).join("") : "";
+  const rv = job.revus || null;
+  const curve = rv && rv.length ? (() => {
+    const m = rv.length;
+    const pts = rv.map((v, i) => `${((i + 0.5) / m) * 1000},${(100 - v * 88).toFixed(1)}`).join(" L");
+    return `<svg class="replay" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0,100 L${pts} L1000,100 Z"/><path class="line" d="M${pts}"/></svg>`;
+  })() : "";
   const segs = job.clips.map((c, i) => {
     const l = (c.debut / total) * 100, w = Math.max(0.4, ((c.fin - c.debut) / total) * 100);
     return `<button class="tl-seg" type="button" data-n="${c.n}" style="left:${l}%;width:${w}%" title="#${i + 1} · ${esc(c.titre)} · ${tc(c.debut + off)}–${tc(c.fin + off)}" aria-label="Clip ${i + 1} : ${esc(c.titre)}"><span>${i + 1}</span></button>`;
@@ -633,9 +640,9 @@ function timelinePanel(job) {
   for (let t = 0; t <= total - step * 0.35; t += step) ticks.push(t);
   const axis = ticks.map((t) => `<span style="left:${(t / total) * 100}%">${tc(t + off)}</span>`).join("") + `<span style="left:100%">${tc(total + off)}</span>`;
   return `<section class="panel">
-    <div class="panel-head"><h2 class="grow">Vidéo source</h2><div class="tl-legend hide-sm"><span><i style="background:var(--wave)"></i>Volume</span><span><i style="background:var(--accent)"></i>Clip retenu</span></div></div>
+    <div class="panel-head"><h2 class="grow">Vidéo source</h2><div class="tl-legend hide-sm"><span><i style="background:var(--wave)"></i>Volume</span>${rv ? `<span><i style="background:var(--info)"></i>Les plus revus (YouTube)</span>` : ""}<span><i style="background:var(--accent)"></i>Clip retenu</span></div></div>
     <div class="timeline">
-      <div class="tl-track">${n ? `<svg class="wave" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>` : ""}${segs}</div>
+      <div class="tl-track">${n ? `<svg class="wave" viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>` : ""}${curve}${segs}</div>
       <div class="tl-axis">${axis}</div>
     </div>
   </section>`;
@@ -914,11 +921,11 @@ function drawPhoneSheet() {
   sh.style.maxWidth = "440px";
   sh.innerHTML = `${bar("Ouvrir sur le téléphone")}
     <div class="sheet-body">
-    ${u.telephone ? `<div class="qr"><img src="${URLS.qr()}" alt="QR code d'accès à ClipForge"></div>
+    ${u.telephone ? `<div class="qr"><img src="${URLS.qr()}" alt="QR code d'accès à Kairos"></div>
       <ol class="steps"><li>Connecte le téléphone au <b>même Wi-Fi</b> que ce PC.</li><li>Scanne le QR code avec l'appareil photo.</li><li>Dans le navigateur : « Ajouter à l'écran d'accueil ».</li></ol>
       <div class="code" style="margin-top:14px">${esc(u.telephone)}</div>
-      <p class="hint" style="margin-top:10px">Le lien contient une clé d'accès personnelle : ne le partage pas. Si la page ne s'ouvre pas, autorise ClipForge dans le pare-feu Windows (relance installer.bat).</p>`
-    : `<p class="muted">Ce PC n'est connecté à aucun Wi-Fi. Connecte-le puis relance ClipForge.</p>`}
+      <p class="hint" style="margin-top:10px">Le lien contient une clé d'accès personnelle : ne le partage pas. Si la page ne s'ouvre pas, autorise Kairos dans le pare-feu Windows (relance installer.bat).</p>`
+    : `<p class="muted">Ce PC n'est connecté à aucun Wi-Fi. Connecte-le puis relance Kairos.</p>`}
     </div>`;
   $("[data-close]", sh).addEventListener("click", closeSheet);
 }
@@ -933,7 +940,7 @@ async function renderSettings() {
   $("#setView").innerHTML = `<div class="settings">
     <section class="panel">
       <div class="panel-head"><h2 class="grow">Intelligence artificielle</h2>${s.gemini_configuree ? `<span class="pill"><span class="dot termine"></span>Gemini actif</span>` : `<span class="pill">Mode local</span>`}</div>
-      <div class="srow"><div class="lbl">Clé API Gemini<small>Optionnel et gratuit. Sans clé, ClipForge fonctionne entièrement en local. Crée une clé sur aistudio.google.com → Get API key.</small></div>
+      <div class="srow"><div class="lbl">Clé API Gemini<small>Optionnel et gratuit. Sans clé, Kairos fonctionne entièrement en local. Crée une clé sur aistudio.google.com → Get API key.</small></div>
         <div class="stack">
           <input class="input mono" id="gKey" type="password" autocomplete="off" placeholder="${s.gemini_configuree ? `Clé enregistrée (…${esc(s.gemini_fin)})` : "Colle ta clé"}">
           <input class="input mono" id="gModel" value="${esc(s.gemini_model)}" placeholder="Modèle : automatique" autocapitalize="off">
@@ -958,7 +965,7 @@ async function renderSettings() {
           <dt>Encodage</dt><dd>${esc(hw.encodage || "détection…")}</dd>
           ${hw.gpu ? `<dt>Carte</dt><dd>${esc(hw.gpu)}</dd>` : ""}
           <dt>Processeur</dt><dd>${hw.threads || "?"} cœurs</dd>
-          <dt>Version</dt><dd>ClipForge ${esc(S.info.version)}</dd>
+          <dt>Version</dt><dd>Kairos ${esc(S.info.version)}</dd>
         </dl></div>
       ${S.info.sur_pc ? `<div class="srow"><div class="lbl">Téléphone<small>Même Wi-Fi que ce PC, puis scanne le QR code.</small></div><div><button class="btn" id="qrBtn" type="button">${icon("phone")}Afficher le QR code</button></div></div>` : ""}
     </section>

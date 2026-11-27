@@ -1,4 +1,4 @@
-/* ClipForge — interface d'outil de montage.
+/* Kairos — interface d'outil de montage.
    Mise en page : barre latérale fixe + espace de travail (bureau) ; barre d'onglets en bas (téléphone).
    Une seule couleur d'accent (orange de forge), utilisée pour l'action principale et la sélection. */
 
@@ -92,9 +92,9 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
   padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px 12px;
 }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; padding: 4px 6px 14px; }
-.brand-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--ink); color: var(--panel); display: grid; place-items: center; }
-.brand-mark svg { width: 15px; height: 15px; }
-.brand-name { font-weight: 650; font-size: 15px; letter-spacing: -0.02em; }
+.brand-mark { width: 28px; height: 28px; flex: none; display: block; }
+.brand-mark svg { width: 100%; height: 100%; display: block; }
+.brand-name { font-weight: 650; font-size: 16px; letter-spacing: -0.03em; }
 .brand-ver { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .side .btn-new { width: 100%; justify-content: flex-start; margin-bottom: 14px; }
 .side-nav { display: grid; gap: 1px; }
@@ -360,6 +360,9 @@ details.adv .panel-body { padding-top: 0; }
 .tl-track { position: relative; height: 64px; border-radius: var(--r-sm); background: var(--sunken); overflow: hidden; }
 .tl-track svg.wave { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .tl-track svg.wave rect { fill: var(--wave); }
+.tl-track svg.replay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.tl-track svg.replay .area { fill: color-mix(in srgb, var(--info) 18%, transparent); }
+.tl-track svg.replay .line { fill: none; stroke: var(--info); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .tl-seg {
   position: absolute; top: 0; bottom: 0; min-width: 4px; border: 0; padding: 0; cursor: pointer;
   background: var(--accent-soft); border-left: 2px solid var(--accent); border-right: 1px solid var(--accent-line);

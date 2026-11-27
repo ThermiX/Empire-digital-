@@ -24,7 +24,9 @@ PART_LABELS = {
     "rythme": "Rythme",
     "scenes": "Dynamisme",
     "ia": "Avis IA",
+    "revus": "Les plus revus",
 }
+REPLAY_WEIGHT = 0.3  # part du score donnée à la courbe YouTube quand elle existe
 
 
 @dataclass
@@ -94,6 +96,10 @@ def score_candidate(c: Candidate, sentences: list[Sentence], tl: Timeline, targe
     c.parts = {"hook": hook, "energie": energie, "emotion": emotion, "texte": texte, "rythme": rythme,
                "fin": fin, "duree": duree}
     c.raw = sum(WEIGHTS[k] * v for k, v in c.parts.items())
+    if tl.replay is not None:  # ce que les spectateurs YouTube rejouent le plus
+        rv = 0.6 * tl.top_mean("replay", st, en, 0.3) + 0.4 * tl.mean("replay", st, en)
+        c.parts["revus"] = rv
+        c.raw = (1 - REPLAY_WEIGHT) * c.raw + REPLAY_WEIGHT * rv
 
 
 def nms(cands: list[Candidate], n: int, taken: list[Candidate] | None = None, gap: float = 1.0) -> list[Candidate]:
@@ -230,5 +236,5 @@ def padded_bounds(c: Candidate, words: list[dict], sentences: list[Sentence], vi
 
 
 def parts_for_ui(c: Candidate) -> dict:
-    keys = ["hook", "energie", "emotion", "texte", "rythme", "scenes", "ia"]
+    keys = ["revus", "hook", "energie", "emotion", "texte", "rythme", "scenes", "ia"]
     return {k: int(round(100 * c.parts[k])) for k in keys if k in c.parts}

@@ -127,6 +127,7 @@ def download(url: str, out_dir: Path, quality: str, progress: Callable[[float, s
         "uploader": info.get("uploader") or info.get("channel") or "",
         "webpage_url": info.get("webpage_url") or url,
         "extractor": info.get("extractor_key") or "",
+        "heatmap": info.get("heatmap") or None,
     }
 
 
@@ -147,7 +148,7 @@ def explain_error(text: str) -> str:
     if "429" in low or "too many requests" in low:
         return "Le site bloque temporairement trop de demandes. Patiente quelques minutes puis réessaie."
     if "403" in low or "forbidden" in low:
-        return ("Le site a refusé le téléchargement. Ferme ClipForge et relance « lancer.bat » "
+        return ("Le site a refusé le téléchargement. Ferme Kairos et relance « lancer.bat » "
                 "(ça met yt-dlp à jour), puis réessaie.")
     if "404" in low or "not found" in low or "unavailable" in low or "removed" in low:
         return "Vidéo introuvable : le lien est faux ou la vidéo a été supprimée."

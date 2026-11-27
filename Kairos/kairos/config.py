@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get("CLIPFORGE_DATA", ROOT / "data"))
+DATA = Path(os.environ.get("KAIROS_DATA", ROOT / "data"))
 PROJECTS = DATA / "projets"
 MODELS = ROOT / "models"
 WHISPER_MODELS = MODELS / "whisper"
@@ -19,7 +19,7 @@ WEB = ROOT / "web"
 SETTINGS_FILE = DATA / "reglages.json"
 
 IS_WINDOWS = sys.platform.startswith("win")
-DEFAULT_PORT = int(os.environ.get("CLIPFORGE_PORT", "8765"))
+DEFAULT_PORT = int(os.environ.get("KAIROS_PORT", "8765"))
 
 OUT_W, OUT_H = 1080, 1920
 

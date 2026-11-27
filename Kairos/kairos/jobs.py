@@ -32,9 +32,9 @@ class JobManager:
         self._last_save: dict[str, float] = {}
         self.running: str | None = None
         self._load()
-        self.worker = threading.Thread(target=self._loop, args=(self.tasks,), name="clipforge-worker", daemon=True)
+        self.worker = threading.Thread(target=self._loop, args=(self.tasks,), name="kairos-worker", daemon=True)
         self.worker.start()
-        self.edit_worker = threading.Thread(target=self._loop, args=(self.edits,), name="clipforge-edits",
+        self.edit_worker = threading.Thread(target=self._loop, args=(self.edits,), name="kairos-edits",
                                             daemon=True)
         self.edit_worker.start()
 

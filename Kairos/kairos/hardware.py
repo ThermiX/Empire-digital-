@@ -41,7 +41,7 @@ def gpu_name() -> str:
 
 
 def cuda_for_whisper() -> bool:
-    if os.environ.get("CLIPFORGE_CPU") == "1":
+    if os.environ.get("KAIROS_CPU") == "1":
         return False
     with _lock:
         if "cuda" in _cache:
@@ -73,7 +73,7 @@ def video_encoder() -> str:
         if "encoder" in _cache:
             return _cache["encoder"]
     chosen = "libx264"
-    if os.environ.get("CLIPFORGE_CPU") != "1":
+    if os.environ.get("KAIROS_CPU") != "1":
         ff = media.ffmpeg_exe()
         for enc in ENCODERS:
             args = [ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",

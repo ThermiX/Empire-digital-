@@ -1,4 +1,4 @@
-"""Démarrage : python -m clipforge  (lancé par lancer.bat)."""
+"""Démarrage : python -m kairos  (lancé par lancer.bat)."""
 from __future__ import annotations
 
 import argparse
@@ -24,7 +24,7 @@ def _free_port(start: int) -> int:
 
 
 def _already_running(port: int) -> bool:
-    """ClipForge tourne déjà (lancer.bat ouvert deux fois) : on ouvre juste le navigateur."""
+    """Kairos tourne déjà (lancer.bat ouvert deux fois) : on ouvre juste le navigateur."""
     import json
     import urllib.request
 
@@ -54,7 +54,7 @@ def main() -> None:
             sys.stderr.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
-    parser = argparse.ArgumentParser(description="ClipForge")
+    parser = argparse.ArgumentParser(description="Kairos")
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--no-browser", action="store_true", help="ne pas ouvrir le navigateur")
     parser.add_argument("--setup", action="store_true", help="télécharger les modèles puis quitter")
@@ -81,7 +81,7 @@ def main() -> None:
 
     wanted = args.port or config.DEFAULT_PORT
     if _already_running(wanted):
-        print("ClipForge est déjà ouvert : j'ouvre le navigateur.")
+        print("Kairos est déjà ouvert : j'ouvre le navigateur.")
         if not args.no_browser:
             webbrowser.open(f"http://localhost:{wanted}/")
         return
@@ -91,7 +91,7 @@ def main() -> None:
     u = server.urls()
     line = "=" * 62
     print(line)
-    print("  ClipForge est lancé !")
+    print("  Kairos est lancé !")
     print(f"  Sur ce PC      : {u['local']}")
     if u["telephone"]:
         print(f"  Sur téléphone  : {u['telephone']}")
@@ -102,7 +102,7 @@ def main() -> None:
             segno.make(u["telephone"], error="l").terminal(compact=True)
         except Exception:
             pass
-    print("  Pour arrêter ClipForge : ferme cette fenêtre.")
+    print("  Pour arrêter Kairos : ferme cette fenêtre.")
     print(line, flush=True)
     threading.Thread(target=_wait_and_open, args=(port, not args.no_browser), daemon=True).start()
     try:

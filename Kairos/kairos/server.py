@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, captions, config, download, hardware, media, pipeline, transcribe
 from .jobs import JobManager
 
-app = FastAPI(title="ClipForge", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Kairos", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
 jm: JobManager | None = None
 STATE: dict = {"port": config.DEFAULT_PORT, "hardware": None}
 
@@ -82,11 +82,11 @@ def is_local(request: Request) -> bool:
 # Accès depuis le Wi-Fi protégé par un jeton (contenu dans le QR code)
 # --------------------------------------------------------------------------------------------
 LOCKED_PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>ClipForge</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kairos</title>
 <style>body{font-family:system-ui,sans-serif;background:#0b0b10;color:#f4f4f6;display:grid;place-items:center;
 min-height:100vh;margin:0;padding:24px;text-align:center}div{max-width:420px}h1{font-size:22px}
 p{color:#a1a1aa;line-height:1.5}</style></head><body><div><h1>🔒 Accès protégé</h1>
-<p>Pour ouvrir ClipForge sur ton téléphone, scanne le QR code affiché sur ton PC
+<p>Pour ouvrir Kairos sur ton téléphone, scanne le QR code affiché sur ton PC
 (bouton « Téléphone » en haut de l'interface).</p></div></body></html>"""
 
 
@@ -101,14 +101,14 @@ async def guard(request: Request, call_next):
     if is_local(request):
         return await call_next(request)
     token = _token()
-    given = request.query_params.get("t") or request.cookies.get("cf_token") or ""
+    given = request.query_params.get("t") or request.cookies.get("kairos_token") or ""
     if not secrets.compare_digest(given, token):
         if request.url.path.startswith("/api/"):
             return JSONResponse({"detail": "Accès refusé : scanne le QR code affiché sur ton PC."}, status_code=401)
         return HTMLResponse(LOCKED_PAGE, status_code=401)
     response = await call_next(request)
     if request.query_params.get("t"):
-        response.set_cookie("cf_token", token, max_age=60 * 60 * 24 * 365, samesite="lax", httponly=True)
+        response.set_cookie("kairos_token", token, max_age=60 * 60 * 24 * 365, samesite="lax", httponly=True)
     return response
 
 
@@ -128,7 +128,7 @@ def manifest(request: Request):
     # Sur le téléphone, l'icône de l'écran d'accueil garde la clé d'accès (cookies séparés sur iPhone)
     start = "/" if is_local(request) else f"/?t={_token()}"
     data = {
-        "name": "ClipForge", "short_name": "ClipForge", "start_url": start, "display": "standalone",
+        "name": "Kairos", "short_name": "Kairos", "start_url": start, "display": "standalone",
         "background_color": "#0b0b10", "theme_color": "#0b0b10",
         "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
                   {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}],
@@ -445,7 +445,7 @@ async def job_zip(jid: str):
     path = await _in_thread(pipeline.zip_project, manager(), jid)
     name = download.safe_name(job.get("titre") or "clips", "clips") + ".zip"
     return FileResponse(path, media_type="application/zip",
-                        headers={"Content-Disposition": f"attachment; filename=\"clipforge.zip\"; "
+                        headers={"Content-Disposition": f"attachment; filename=\"kairos.zip\"; "
                                                         f"filename*=UTF-8''{urllib.parse.quote(name)}"})
 
 

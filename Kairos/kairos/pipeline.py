@@ -71,7 +71,7 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
         words = transcript["words"]
         jm.update(jid, langue=transcript["language"])
         if len(words) < 20:
-            raise RuntimeError("Presque aucune parole détectée dans cette vidéo. ClipForge a besoin de voix "
+            raise RuntimeError("Presque aucune parole détectée dans cette vidéo. Kairos a besoin de voix "
                                "pour choisir les moments (essaie le modèle « Précis » si la voix est faible).")
 
         # Reprise après redémarrage : les clips sont déjà choisis, on finit juste le rendu
@@ -87,7 +87,9 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
         sentences = analysis.build_sentences(words)
         tl = analysis.audio_timeline(d / "audio.wav", words, sentences, cancel)
         _check(cancel)
-        jm.update(jid, energie=analysis.energy_profile(tl), duree_analyse=round(tl.duration, 2))
+        _use_heatmap(job, d, tl, offset, rep)
+        jm.update(jid, energie=analysis.energy_profile(tl), duree_analyse=round(tl.duration, 2),
+                  revus=analysis.replay_profile(tl))
         n = opts["nb_clips"]
         target = selection.effective_target(tl.duration, n, opts["duree"])
         if target < opts["duree"] - 1:
@@ -154,6 +156,26 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
         jm.update(jid, force=True, etat="erreur", erreur=_explain(exc), message="Erreur")
 
 
+def _use_heatmap(job: dict, d: Path, tl, offset: float, rep: Reporter) -> None:
+    """Courbe YouTube « Moments les plus revus » : les passages les plus rejoués comptent davantage."""
+    src = job.get("source", {})
+    heat_file = d / "heatmap.json"
+    heatmap = None
+    if heat_file.exists():
+        try:
+            heatmap = json.loads(heat_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            heatmap = None
+    # position du début de la partie analysée dans la vidéo d'origine
+    t0 = float((src.get("plage") or [0])[0] or 0) if src.get("type") == "lien" else float(offset or 0)
+    if analysis.apply_heatmap(tl, heatmap, t0):
+        rep.note("Courbe YouTube « Moments les plus revus » utilisée : les passages que les spectateurs "
+                 "rejouent le plus sont prioritaires.")
+    elif "youtube" in str(src.get("site", "")).lower() or "youtu" in str(src.get("url", "")).lower():
+        rep.note("YouTube ne donne pas de courbe « Moments les plus revus » pour cette vidéo (trop récente ou "
+                 "pas assez vue) : le classement se fait sur le son et le texte.")
+
+
 def _title_hint(job: dict) -> str:
     title = job.get("titre", "")
     return "" if title.startswith("http") else title
@@ -193,8 +215,13 @@ def _source(jm, jid, job, d: Path, opts, rep: Reporter, cancel) -> tuple[str, fl
             rep.step("telechargement", frac, msg)
 
         res = download.download(url, d, opts["qualite"], prog, cancel, start, end)
+        heat = d / "heatmap.json"
+        if res.get("heatmap"):
+            heat.write_text(json.dumps(res["heatmap"]), encoding="utf-8")
+        else:
+            heat.unlink(missing_ok=True)
         with jm.lock:
-            src_info.update(chemin=res["path"], plage=[start, end])
+            src_info.update(chemin=res["path"], plage=[start, end], site=res.get("extractor", ""))
             job["titre"] = res["title"]
             job["auteur"] = res["uploader"]
         for f in ("audio.wav", "transcription.json"):

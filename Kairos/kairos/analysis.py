@@ -165,6 +165,7 @@ class Timeline:
     speech: np.ndarray            # 0..1 présence de parole
     strength: np.ndarray          # 0..1 phrases fortes
     loud_db: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    replay: np.ndarray | None = None   # 0..1 « moments les plus revus » (YouTube), si disponible
     _cums: dict = field(default_factory=dict)
 
     def idx(self, t: float) -> int:
@@ -272,16 +273,55 @@ def audio_timeline(wav_path: str | Path, words: list[dict], sentences: list[Sent
     return Timeline(duration, energy, shout, reaction, laugh, rate, speech, strength, loud_db=loud)
 
 
+def _resample(arr: np.ndarray, points: int, how=np.max) -> list[float]:
+    edges = np.linspace(0, arr.size, min(points, arr.size) + 1).astype(int)
+    return [round(float(how(arr[a:b])), 3) if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])]
+
+
 def energy_profile(tl: Timeline, points: int = 320) -> list[float]:
     """Profil de volume de toute la vidéo (0 à 1), pour dessiner la timeline dans l'interface."""
     loud = tl.loud_db
     if loud.size == 0:
         return []
     lo, hi = np.percentile(loud, 5), np.percentile(loud, 99.5)
-    norm_l = np.clip((loud - lo) / max(1e-6, hi - lo), 0, 1)
-    edges = np.linspace(0, loud.size, min(points, loud.size) + 1).astype(int)
-    out = [float(norm_l[a:b].max()) if b > a else 0.0 for a, b in zip(edges[:-1], edges[1:])]
-    return [round(v, 3) for v in out]
+    return _resample(np.clip((loud - lo) / max(1e-6, hi - lo), 0, 1), points)
+
+
+def replay_profile(tl: Timeline, points: int = 320) -> list[float] | None:
+    if tl.replay is None:
+        return None
+    return _resample(tl.replay, points, np.mean)
+
+
+def apply_heatmap(tl: Timeline, heatmap, t0: float = 0.0) -> bool:
+    """Ajoute la courbe YouTube « Moments les plus revus » (liste start_time / end_time / value).
+
+    t0 = position, dans la vidéo YouTube d'origine, du début de la partie analysée.
+    """
+    if not heatmap:
+        return False
+    nb = len(tl.energy)
+    arr = np.zeros(nb)
+    for seg in heatmap:
+        try:
+            s = float(seg["start_time"]) - t0
+            e = float(seg["end_time"]) - t0
+            v = float(seg["value"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if e <= 0 or s >= tl.duration or not 0 <= v <= 1.0001:
+            continue
+        a, b = max(0, int(s / BIN)), min(nb, int(math.ceil(e / BIN)))
+        arr[a:b] = np.maximum(arr[a:b], v)
+    if arr.max() <= 0:
+        return False
+    arr = np.convolve(arr, np.ones(5) / 5, mode="same")
+    arr = arr / arr.max()
+    med = float(np.median(arr))
+    # on garde surtout les vrais pics : le niveau « normal » de la vidéo vaut 0
+    tl.replay = np.clip((arr - med) / max(1e-6, 1 - med), 0, 1)
+    tl._cums.pop("replay", None)
+    return True
 
 
 # --------------------------------------------------------------------------------------------
