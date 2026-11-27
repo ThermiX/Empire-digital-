@@ -174,6 +174,7 @@ const saveOpts = () => store.set("localStorage", "cf_opts", JSON.stringify(S.opt
 function onKey(e) {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
   if (e.key === "Escape" && S.sheet) { closeSheet(); return; }
+  if (e.key === "Escape" && S.feed) { closeFeed(); return; }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (S.sheet && S.sheet.type === "clip" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     const b = $(`[data-go="${e.key === "ArrowLeft" ? "prev" : "next"}"]`);
@@ -189,6 +190,8 @@ function route() {
   clearTimeout(S.timers.job);
   S.job = null; S.jobKey = ""; S.jobId = null;
   if (S.sheet) closeSheet();
+  if (S.feed) closeFeed();
+  app.classList.remove("has-jobbar");
   let nav = "creer";
   if (h.startsWith("projet-")) { nav = "projets"; renderJob(decodeURIComponent(h.slice(7))); }
   else if (h === "projets") { nav = "projets"; renderJobs(); }
@@ -202,134 +205,53 @@ function route() {
 
 /* ------------------------------------------------------------------ NOUVEAU PROJET */
 function renderCreate() {
-  const o = S.opts;
+  const canPaste = !!(navigator.clipboard && navigator.clipboard.readText && window.isSecureContext);
   app.innerHTML = `
-  <div class="page-head"><div class="grow">
-    <h1>Nouveau projet</h1>
-    <p class="sub">Colle un lien ou importe une vidéo. Kairos transcrit, trouve les meilleurs moments et sort au moins 7 clips verticaux sous-titrés.</p>
-  </div></div>
-
-  <div class="compose">
-    <section class="panel span">
-      <div class="panel-head"><h2 class="grow">Source</h2><span class="label hide-sm">YouTube · TikTok · Twitch · Kick · X</span></div>
-      <div class="panel-body">
-        <label class="source-box" for="links">${icon("link")}
-          <textarea id="links" rows="1" placeholder="Colle un lien : https://…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-        </label>
-        <p class="hint" style="margin-top:6px">Un lien par ligne pour mettre plusieurs vidéos en file d'attente.</p>
-        <div class="source-alt">ou</div>
-        <div id="fileZone"></div>
-        <input type="file" id="fileInput" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.ts,.flv" class="sr">
+  <div class="create">
+    <div class="page-head" style="margin:0"><div class="grow">
+      <h1>Nouveau projet</h1>
+      <p class="sub">Colle un lien YouTube : Kairos trouve les meilleurs moments et sort au moins 7 clips verticaux sous-titrés.</p>
+    </div></div>
+    <section class="panel source-card">
+      <label class="source-box" for="links">${icon("link")}
+        <textarea id="links" rows="1" placeholder="Colle un lien : https://…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></textarea>
+      </label>
+      <div class="paste-row">
+        ${canPaste ? `<button class="btn" type="button" id="pasteBtn">${icon("copy")}Coller le lien</button>` : ""}
+        <button class="btn" type="button" id="pickFile">${icon("upload")}Importer une vidéo</button>
       </div>
+      <div id="fileZone"></div>
+      <p class="hint" style="margin-top:8px">YouTube, TikTok, Twitch, Kick, X… Un lien par ligne pour mettre plusieurs vidéos en file d'attente.</p>
+      <input type="file" id="fileInput" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.ts,.flv" class="sr">
     </section>
-
-    <section class="panel">
-      <div class="panel-head"><h2 class="grow">Sortie</h2></div>
-      <div class="panel-body stack">
-        <div class="field">
-          <div class="label">Nombre de clips <span class="val mono" id="nbVal">${o.nb_clips}</span></div>
-          <input type="range" id="nb" min="7" max="30" step="1" value="${o.nb_clips}" aria-label="Nombre de clips">
-          <div class="ticks"><span>7</span><span>15</span><span>23</span><span>30</span></div>
-        </div>
-        <div class="field">
-          <div class="label">Durée visée <span class="val mono" id="durVal">${o.duree} s</span></div>
-          <input type="range" id="dur" min="15" max="90" step="5" value="${o.duree}" aria-label="Durée de chaque clip">
-          <div class="ticks"><span>15 s</span><span>30</span><span>45</span><span>60</span><span>75</span><span>90 s</span></div>
-        </div>
-        <p class="hint">Chaque clip commence sur une phrase et se termine sur une phrase complète. Aucun chevauchement.</p>
+    <section class="panel settings-list" id="rows" aria-label="Réglages du projet"></section>
+    <div class="launch">
+      <div class="grow">
+        <div class="recap" id="recap"></div>
+        <div class="upload hidden" id="upBar"><div class="bar"><i style="width:0%"></i></div><p class="hint mono" id="upTxt" style="margin-top:6px"></p></div>
       </div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head"><h2 class="grow">Cadrage 9:16</h2><span class="label">1080 × 1920</span></div>
-      <div class="panel-body stack">
-        <div class="tiles crop" id="crop">
-          ${CROP.map((m) => `<button type="button" class="tile ${o.recadrage === m.id ? "on" : ""}" data-v="${m.id}" aria-pressed="${o.recadrage === m.id}"><div class="ill">${m.svg}</div><div class="t">${m.t}</div><div class="d">${m.d}</div></button>`).join("")}
-        </div>
-        <div class="grid-2 ${o.recadrage === "split" ? "" : "hidden"}" id="splitOpts">
-          <label class="field"><span class="label">Caméra du streamer</span>
-            <select class="input" id="facecam">${[["auto", "Détection automatique"], ["haut-gauche", "En haut à gauche"], ["haut-droite", "En haut à droite"], ["bas-gauche", "En bas à gauche"], ["bas-droite", "En bas à droite"]].map(([v, l]) => `<option value="${v}" ${o.facecam === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-          <label class="field"><span class="label">Part du jeu</span>
-            <select class="input" id="ratio">${[[0.5, "50 %"], [0.6, "60 %"], [0.67, "67 %"]].map(([v, l]) => `<option value="${v}" ${Math.abs(o.split_ratio - v) < 0.02 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel span">
-      <div class="panel-head"><h2 class="grow">Sous-titres</h2><span class="label">Mot par mot</span></div>
-      <div class="panel-body stack">
-        <div class="tiles styles" id="styles">
-          ${S.info.styles.map((st) => `<button type="button" class="tile ${o.style === st.id ? "on" : ""}" data-v="${st.id}" aria-pressed="${o.style === st.id}" title="${esc(st.description)}"><img src="${URLS.style(st.id)}" alt="" loading="lazy"><div class="t">${esc(st.nom)}</div></button>`).join("")}
-        </div>
-        <div class="compose" style="gap:14px">
-          <div class="field"><span class="label">Couleur du mot prononcé</span>
-            <div class="swatches" id="colors">${COLORS.map((c) => `<button type="button" class="swatch ${c ? "" : "auto"} ${o.couleur === c ? "on" : ""}" data-v="${c}" ${c ? `style="background:${c}" aria-label="Couleur ${c}"` : `aria-label="Couleur du style"`}>${c ? "" : "A"}</button>`).join("")}</div></div>
-          <div class="field"><span class="label">Mots à l'écran</span>
-            <div class="seg" id="mpl">${[1, 2, 3, 4].map((v) => `<button type="button" data-v="${v}" class="${o.mots_par_ligne === v ? "on" : ""}">${v}</button>`).join("")}</div></div>
-          <div class="field"><span class="label">Taille</span>
-            <div class="seg" id="size">${[["s", "Petit"], ["m", "Moyen"], ["l", "Grand"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.taille === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-          <div class="field"><span class="label">Position</span>
-            <div class="seg" id="pos">${[["auto", "Auto"], ["haut", "Haut"], ["milieu", "Milieu"], ["bas", "Bas"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.position === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-        </div>
-        <div>
-          ${sw("majuscules", "Majuscules", "Plus percutant sur les styles gras")}
-          ${sw("emojis", "Emojis automatiques", "Sur les mots clés : argent, secret, incroyable…")}
-          ${sw("hook_ecran", "Accroche au début", "Le titre s'affiche pendant les 3 premières secondes")}
-          ${sw("barre_progression", "Barre de progression", "Fine barre en bas du clip")}
-        </div>
-      </div>
-      <details class="adv" id="adv">
-        <summary>${icon("chev")}Réglages avancés</summary>
-        <div class="panel-body stack">
-          <div class="grid-2">
-            <label class="field"><span class="label">Transcription</span>
-              <select class="input" id="model">${S.info.modeles.map((m) => `<option value="${m.id}" ${o.modele === m.id ? "selected" : ""}>${esc(m.nom)}${m.telecharge ? "" : " · à télécharger"}</option>`).join("")}</select></label>
-            <label class="field"><span class="label">Langue</span>
-              <select class="input" id="lang">${LANGS.map(([v, l]) => `<option value="${v}" ${o.langue === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            <label class="field"><span class="label">Qualité de téléchargement</span>
-              <select class="input" id="quality">${[["720", "720p"], ["1080", "1080p (conseillé)"], ["1440", "1440p"], ["max", "Meilleure disponible"]].map(([v, l]) => `<option value="${v}" ${o.qualite === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            <label class="field"><span class="label">Images par seconde</span>
-              <select class="input" id="fps">${[[30, "30 i/s"], [60, "60 i/s (jeux vidéo)"]].map(([v, l]) => `<option value="${v}" ${+o.fps === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            <label class="field"><span class="label">Analyser à partir de</span><input class="input mono" id="from" placeholder="0:00" value="${esc(o.debut)}" inputmode="numeric"></label>
-            <label class="field"><span class="label">Jusqu'à</span><input class="input mono" id="to" placeholder="fin" value="${esc(o.fin)}" inputmode="numeric"></label>
-          </div>
-          <p class="hint">Rapide convient aux petits PC. Précis donne le meilleur texte, surtout avec une carte NVIDIA. La plage sert à ne traiter qu'un passage d'un long live.</p>
-          ${S.info.gemini ? `<div>${sw("gemini", "Affiner avec Gemini", "Classement et titres revus par l'IA (clé enregistrée)")}</div>` : `<p class="hint">Option : une clé Gemini gratuite dans <a href="#reglages">Réglages</a> permet à l'IA d'affiner le classement et les titres.</p>`}
-        </div>
-      </details>
-    </section>
-  </div>
-
-  <div class="launch">
-    <div class="grow">
-      <div class="recap" id="recap"></div>
-      <div class="upload hidden" id="upBar"><div class="bar"><i style="width:0%"></i></div><p class="hint mono" id="upTxt" style="margin-top:6px"></p></div>
+      <button class="btn btn-primary btn-lg" id="go" type="button">Lancer</button>
     </div>
-    <button class="btn btn-primary btn-lg" id="go" type="button">Lancer</button>
   </div>`;
 
   renderFileZone();
+  drawRows();
   const links = $("#links");
   links.value = store.get("sessionStorage", "cf_links") || "";
   const grow = () => { links.style.height = "auto"; links.style.height = Math.min(160, links.scrollHeight) + "px"; };
   links.addEventListener("input", () => { store.set("sessionStorage", "cf_links", links.value); grow(); recap(); });
+  links.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && links.value.trim() && !links.value.includes("\n")) { e.preventDefault(); launch(); } });
   grow();
-
-  const nb = $("#nb"), dur = $("#dur");
-  [nb, dur].forEach(fill);
-  nb.addEventListener("input", () => { o.nb_clips = +nb.value; $("#nbVal").textContent = nb.value; fill(nb); saveOpts(); recap(); });
-  dur.addEventListener("input", () => { o.duree = +dur.value; $("#durVal").textContent = dur.value + " s"; fill(dur); saveOpts(); recap(); });
-  pick("#crop", (v) => { o.recadrage = v; $("#splitOpts").classList.toggle("hidden", v !== "split"); });
-  pick("#styles", (v) => { o.style = v; });
-  pick("#colors", (v) => { o.couleur = v; });
-  pick("#mpl", (v) => { o.mots_par_ligne = +v; });
-  pick("#size", (v) => { o.taille = v; });
-  pick("#pos", (v) => { o.position = v; });
-  bindSelect("#facecam", "facecam"); bindSelect("#ratio", "split_ratio", Number); bindSelect("#model", "modele");
-  bindSelect("#lang", "langue"); bindSelect("#quality", "qualite"); bindSelect("#fps", "fps", Number);
-  $("#from").addEventListener("input", (e) => { o.debut = e.target.value; saveOpts(); });
-  $("#to").addEventListener("input", (e) => { o.fin = e.target.value; saveOpts(); });
-  $$(".switch input").forEach((inp) => inp.addEventListener("change", () => { o[inp.dataset.k] = inp.checked; saveOpts(); recap(); }));
+  const paste = $("#pasteBtn");
+  if (paste) paste.addEventListener("click", async () => {
+    try {
+      const t = (await navigator.clipboard.readText()).trim();
+      if (!t) { toast("Le presse-papiers est vide.", "err"); return; }
+      links.value = (links.value.trim() ? links.value.trim() + "\n" : "") + t;
+      links.dispatchEvent(new Event("input"));
+    } catch { toast("Autorise l'accès au presse-papiers, ou colle avec un appui long.", "err"); }
+  });
+  $("#pickFile").addEventListener("click", () => $("#fileInput").click());
   $("#go").addEventListener("click", launch);
   $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); recap(); } });
 
@@ -345,15 +267,33 @@ function renderCreate() {
   recap();
 }
 
+const styleName = (id) => (S.info.styles.find((s) => s.id === id) || {}).nom || id;
+const MODEL_NAMES = { rapide: "Rapide", equilibre: "Équilibré", precis: "Précis" };
+const SIZE_NAMES = { s: "petit", m: "moyen", l: "grand" };
+
+function drawRows() {
+  const el = $("#rows");
+  if (!el) return;
+  const o = S.opts;
+  const lang = (LANGS.find(([v]) => v === o.langue) || [0, o.langue])[1];
+  const rows = [
+    ["sortie", "film", "Clips", `${o.nb_clips} clips · ${o.duree} s chacun · ${o.fps} i/s`],
+    ["cadrage", "crop", "Cadrage 9:16", CROP_NAMES[o.recadrage] + (o.recadrage === "split" ? ` · jeu ${Math.round(o.split_ratio * 100)} %` : "")],
+    ["soustitres", "captions", "Sous-titres", `${styleName(o.style)} · ${o.mots_par_ligne} mot${o.mots_par_ligne > 1 ? "s" : ""} · ${SIZE_NAMES[o.taille] || o.taille}${o.emojis ? " · emojis" : ""}`],
+    ["avance", "sliders", "Avancé", `Transcription ${MODEL_NAMES[o.modele] || o.modele} · ${lang} · ${o.qualite === "max" ? "meilleure qualité" : o.qualite + "p"}`],
+  ];
+  el.innerHTML = rows.map(([k, ic, t, v]) => `<button class="srow-btn" type="button" data-opt="${k}"><span class="ic">${icon(ic)}</span><span class="txt"><b>${t}</b><span>${esc(v)}</span></span>${icon("chev")}</button>`).join("");
+  $$("[data-opt]", el).forEach((b) => b.addEventListener("click", () => openSheet({ type: "opt", group: b.dataset.opt })));
+}
+
+function changed() { saveOpts(); drawRows(); recap(); }
+
 function recap() {
   const el = $("#recap");
   if (!el) return;
   const o = S.opts;
-  const st = (S.info.styles.find((s) => s.id === o.style) || {}).nom || o.style;
-  const model = { rapide: "Rapide", equilibre: "Équilibré", precis: "Précis" }[o.modele] || o.modele;
   const n = ($("#links").value.split(/\s+/).filter(Boolean).length) + (S.file ? 1 : 0);
-  const src = n > 1 ? `${n} vidéos · ` : "";
-  el.innerHTML = `${src}<b>${o.nb_clips} clips</b> · ${o.duree} s · ${esc(CROP_NAMES[o.recadrage])} · ${esc(st)} · ${esc(model)}`;
+  el.innerHTML = `${n > 1 ? `${n} vidéos · ` : ""}<b>${o.nb_clips} clips</b> · ${o.duree} s · ${esc(CROP_NAMES[o.recadrage])} · ${esc(styleName(o.style))}`;
 }
 
 const sw = (key, title, sub) =>
@@ -361,30 +301,128 @@ const sw = (key, title, sub) =>
 
 function pick(sel, fn) {
   const root = $(sel);
+  if (!root) return;
   root.addEventListener("click", (e) => {
     const b = e.target.closest("[data-v]");
     if (!b) return;
     $$("[data-v]", root).forEach((x) => { x.classList.toggle("on", x === b); if (x.hasAttribute("aria-pressed")) x.setAttribute("aria-pressed", x === b); });
     fn(b.dataset.v);
-    saveOpts(); recap();
+    changed();
   });
 }
 function bindSelect(sel, key, cast = String) {
   const el = $(sel);
-  if (el) el.addEventListener("change", () => { S.opts[key] = cast(el.value); saveOpts(); recap(); });
+  if (el) el.addEventListener("change", () => { S.opts[key] = cast(el.value); changed(); });
+}
+
+/* ---- panneaux de réglages (en bas de l'écran sur téléphone) ---- */
+function drawOptSheet(group) {
+  const o = S.opts;
+  const sh = $("#sheet");
+  sh.classList.add("opt");
+  const titles = { sortie: "Clips", cadrage: "Cadrage 9:16", soustitres: "Sous-titres", avance: "Réglages avancés" };
+  let body = "";
+  if (group === "sortie") {
+    body = `
+      <div class="field">
+        <div class="label">Nombre de clips <span class="val mono" id="nbVal">${o.nb_clips}</span></div>
+        <input type="range" id="nb" min="7" max="30" step="1" value="${o.nb_clips}" aria-label="Nombre de clips">
+        <div class="ticks"><span>7</span><span>15</span><span>23</span><span>30</span></div>
+      </div>
+      <div class="field">
+        <div class="label">Durée visée <span class="val mono" id="durVal">${o.duree} s</span></div>
+        <input type="range" id="dur" min="15" max="90" step="5" value="${o.duree}" aria-label="Durée de chaque clip">
+        <div class="ticks"><span>15 s</span><span>30</span><span>45</span><span>60</span><span>75</span><span>90 s</span></div>
+      </div>
+      <div class="field"><span class="label">Images par seconde</span>
+        <div class="seg full" id="fpsSeg">${[[30, "30 i/s"], [60, "60 i/s · jeux"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${+o.fps === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+      <p class="hint">Chaque clip commence sur une phrase et se termine sur une phrase complète. Aucun chevauchement entre les clips.</p>`;
+  } else if (group === "cadrage") {
+    body = `
+      <div class="tiles crop" id="crop">
+        ${CROP.map((m) => `<button type="button" class="tile ${o.recadrage === m.id ? "on" : ""}" data-v="${m.id}" aria-pressed="${o.recadrage === m.id}"><div class="ill">${m.svg}</div><div class="t">${m.t}</div><div class="d">${m.d}</div></button>`).join("")}
+      </div>
+      <div class="grid-2 ${o.recadrage === "split" ? "" : "hidden"}" id="splitOpts">
+        <label class="field"><span class="label">Caméra du streamer</span>
+          <select class="input" id="facecam">${[["auto", "Automatique"], ["haut-gauche", "Haut gauche"], ["haut-droite", "Haut droite"], ["bas-gauche", "Bas gauche"], ["bas-droite", "Bas droite"]].map(([v, l]) => `<option value="${v}" ${o.facecam === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Part du jeu</span>
+          <select class="input" id="ratio">${[[0.5, "50 %"], [0.6, "60 %"], [0.67, "67 %"]].map(([v, l]) => `<option value="${v}" ${Math.abs(o.split_ratio - v) < 0.02 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      </div>`;
+  } else if (group === "soustitres") {
+    body = `
+      <div class="tiles styles" id="styles">
+        ${S.info.styles.map((st) => `<button type="button" class="tile ${o.style === st.id ? "on" : ""}" data-v="${st.id}" aria-pressed="${o.style === st.id}" title="${esc(st.description)}"><img src="${URLS.style(st.id)}" alt="" loading="lazy"><div class="t">${esc(st.nom)}</div></button>`).join("")}
+      </div>
+      <div class="field"><span class="label">Couleur du mot prononcé</span>
+        <div class="swatches" id="colors">${COLORS.map((c) => `<button type="button" class="swatch ${c ? "" : "auto"} ${o.couleur === c ? "on" : ""}" data-v="${c}" ${c ? `style="background:${c}" aria-label="Couleur ${c}"` : `aria-label="Couleur du style"`}>${c ? "" : "A"}</button>`).join("")}</div></div>
+      <div class="field"><span class="label">Mots à l'écran</span>
+        <div class="seg full" id="mpl">${[1, 2, 3, 4].map((v) => `<button type="button" data-v="${v}" class="${o.mots_par_ligne === v ? "on" : ""}">${v}</button>`).join("")}</div></div>
+      <div class="grid-2">
+        <div class="field"><span class="label">Taille</span>
+          <div class="seg full" id="size">${[["s", "S"], ["m", "M"], ["l", "L"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.taille === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+        <div class="field"><span class="label">Position</span>
+          <div class="seg full" id="pos">${[["auto", "Auto"], ["haut", "Haut"], ["milieu", "Mil."], ["bas", "Bas"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.position === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
+      </div>
+      <div>
+        ${sw("majuscules", "Majuscules", "Plus percutant sur les styles gras")}
+        ${sw("emojis", "Emojis automatiques", "Sur les mots clés : argent, secret, incroyable…")}
+        ${sw("hook_ecran", "Accroche au début", "Le titre s'affiche pendant les 3 premières secondes")}
+        ${sw("barre_progression", "Barre de progression", "Fine barre en bas du clip")}
+      </div>`;
+  } else {
+    body = `
+      <label class="field"><span class="label">Transcription</span>
+        <select class="input" id="model">${S.info.modeles.map((m) => `<option value="${m.id}" ${o.modele === m.id ? "selected" : ""}>${esc(m.nom)}${m.telecharge ? "" : " · à télécharger"}</option>`).join("")}</select></label>
+      <p class="hint" style="margin-top:-6px">Rapide convient aux petits PC. Précis donne le meilleur texte, surtout avec une carte NVIDIA.</p>
+      <div class="grid-2">
+        <label class="field"><span class="label">Langue</span>
+          <select class="input" id="lang">${LANGS.map(([v, l]) => `<option value="${v}" ${o.langue === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Qualité</span>
+          <select class="input" id="quality">${[["720", "720p"], ["1080", "1080p (conseillé)"], ["1440", "1440p"], ["max", "Meilleure"]].map(([v, l]) => `<option value="${v}" ${o.qualite === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field"><span class="label">Analyser à partir de</span><input class="input mono" id="from" placeholder="0:00" value="${esc(o.debut)}" inputmode="numeric"></label>
+        <label class="field"><span class="label">Jusqu'à</span><input class="input mono" id="to" placeholder="fin" value="${esc(o.fin)}" inputmode="numeric"></label>
+      </div>
+      <p class="hint" style="margin-top:-6px">La plage sert à ne traiter qu'un passage d'un long live.</p>
+      ${S.info.gemini ? `<div>${sw("gemini", "Affiner avec Gemini", "Classement et titres revus par l'IA (clé enregistrée)")}</div>` : `<p class="hint">Option : une clé Gemini gratuite dans Réglages permet à l'IA d'affiner le classement et les titres.</p>`}`;
+  }
+  sh.innerHTML = `<div class="sheet-grip hide-lg"></div>${bar(titles[group])}<div class="sheet-body stack">${body}</div>
+    <div class="sheet-foot"><button class="btn btn-primary btn-lg" type="button" data-done>Terminé</button></div>`;
+  $("[data-close]", sh).addEventListener("click", closeSheet);
+  $("[data-done]", sh).addEventListener("click", closeSheet);
+  const nb = $("#nb"), dur = $("#dur");
+  if (nb) {
+    [nb, dur].forEach(fill);
+    nb.addEventListener("input", () => { o.nb_clips = +nb.value; $("#nbVal").textContent = nb.value; fill(nb); changed(); });
+    dur.addEventListener("input", () => { o.duree = +dur.value; $("#durVal").textContent = dur.value + " s"; fill(dur); changed(); });
+  }
+  pick("#fpsSeg", (v) => { o.fps = +v; });
+  pick("#crop", (v) => { o.recadrage = v; $("#splitOpts").classList.toggle("hidden", v !== "split"); });
+  pick("#styles", (v) => { o.style = v; });
+  pick("#colors", (v) => { o.couleur = v; });
+  pick("#mpl", (v) => { o.mots_par_ligne = +v; });
+  pick("#size", (v) => { o.taille = v; });
+  pick("#pos", (v) => { o.position = v; });
+  bindSelect("#facecam", "facecam"); bindSelect("#ratio", "split_ratio", Number); bindSelect("#model", "modele");
+  bindSelect("#lang", "langue"); bindSelect("#quality", "qualite");
+  const from = $("#from"), to = $("#to");
+  if (from) { from.addEventListener("input", (e) => { o.debut = e.target.value; changed(); }); to.addEventListener("input", (e) => { o.fin = e.target.value; changed(); }); }
+  $$(".switch input", sh).forEach((inp) => inp.addEventListener("change", () => { o[inp.dataset.k] = inp.checked; changed(); }));
 }
 
 function renderFileZone() {
   const z = $("#fileZone");
   if (!z) return;
+  const desktop = matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (S.file) {
     z.innerHTML = `<div class="file-chip">${icon("film")}<span class="name">${esc(S.file.name)}</span><span class="mono small faint">${size(S.file.size)}</span><button class="btn btn-ghost btn-icon" id="rmFile" type="button" aria-label="Retirer le fichier">${icon("x")}</button></div>`;
     $("#rmFile").addEventListener("click", () => { S.file = null; $("#fileInput").value = ""; renderFileZone(); recap(); });
-  } else {
-    z.innerHTML = `<div class="drop" id="drop" role="button" tabindex="0">${icon("upload")}<span>${S.info.sur_pc ? "Glisse une vidéo ici ou <u>choisis un fichier</u>" : "Choisir une vidéo dans la galerie"}</span></div>`;
+  } else if (desktop) {
+    z.innerHTML = `<div class="drop" id="drop" role="button" tabindex="0">${icon("upload")}<span>Ou glisse une vidéo ici</span></div>`;
     const d = $("#drop");
     d.addEventListener("click", () => $("#fileInput").click());
     d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#fileInput").click(); } });
+  } else {
+    z.innerHTML = "";
   }
 }
 
@@ -548,6 +586,13 @@ async function loadJob(id, first = false) {
   S.timers.job = setTimeout(() => loadJob(id), busy ? 1500 : 8000);
 }
 
+const isPhone = () => matchMedia("(max-width: 899px)").matches;
+const clipText = (c) => `${c.description}\n\n${(c.hashtags || []).join(" ")}`;
+function openClip(n) {
+  if (isPhone()) openFeed(n);
+  else openSheet({ type: "clip", n });
+}
+
 function drawJob(job) {
   const v = $("#jobView");
   if (!v) return;
@@ -556,6 +601,14 @@ function drawJob(job) {
   const src = job.source.url
     ? `<a href="${esc(job.source.url)}" target="_blank" rel="noopener">${esc(host(job.source.url) || "lien")} ${icon("external")}</a>`
     : `<span>Fichier importé</span>`;
+  const menuBtn = `<div class="menu-wrap"><button class="btn btn-icon" type="button" data-act="menu" aria-label="Plus d'actions" aria-expanded="false">${icon("more")}</button></div>`;
+  // barre d'actions sous le pouce (téléphone)
+  const bits = [];
+  if (job.clips.some((c) => c.etat === "pret")) bits.push(`<button class="btn btn-primary" type="button" data-act="watch">${icon("play")}Regarder les clips</button>`);
+  else if (job.etat === "erreur" || job.etat === "annule") bits.push(`<button class="btn btn-primary" type="button" data-act="retry">${icon("refresh")}Réessayer</button>`);
+  if (ready && !active) bits.push(`<a class="btn" href="${URLS.zip(job.id)}">${icon("download")}Tout (.zip)</a>`);
+  if (active) bits.push(`<button class="btn" type="button" data-act="cancel">${icon("x")}Annuler</button>`);
+  else bits.push(menuBtn);
   v.innerHTML = `
     <div class="page-head">
       <div class="grow">
@@ -563,12 +616,12 @@ function drawJob(job) {
         <h1 style="margin-top:6px">${esc(job.titre)}</h1>
         <div class="meta">${src}${job.duree ? `<span>${tc(job.duree)}</span>` : ""}${job.langue ? `<span>${esc(job.langue.toUpperCase())}</span>` : ""}${job.clips.length ? `<span>${ready}/${job.clips.length} clips</span>` : ""}<span>${when(job.cree_le)}</span></div>
       </div>
-      <div class="actions">
+      <div class="actions hide-sm">
         ${active ? `<button class="btn" data-act="cancel" type="button">${icon("x")}Annuler</button>` : ""}
-        ${!active && job.source_dispo && job.clips.length ? `<button class="btn" data-act="regen" type="button">${icon("wand")}Refaire la sélection</button>` : ""}
         ${!active && (job.etat === "erreur" || job.etat === "annule") ? `<button class="btn" data-act="retry" type="button">${icon("refresh")}Réessayer</button>` : ""}
+        ${ready ? `<button class="btn" data-act="watch" type="button">${icon("play")}Regarder</button>` : ""}
         ${ready ? `<a class="btn btn-primary" href="${URLS.zip(job.id)}">${icon("download")}Exporter (.zip)</a>` : ""}
-        ${!active ? `<div class="menu-wrap"><button class="btn btn-icon" type="button" data-act="menu" aria-label="Plus d'actions" aria-expanded="false">${icon("more")}</button></div>` : ""}
+        ${!active ? menuBtn : ""}
       </div>
     </div>
     <div class="stack">
@@ -578,16 +631,21 @@ function drawJob(job) {
       ${job.clips.length ? timelinePanel(job) : ""}
       ${job.clips.length ? `<div class="row" style="margin-top:6px"><h2 class="grow">Clips</h2><span class="label">Classés par score viral</span></div>
         <div class="clips">${job.clips.map((c, i) => clipCard(job, c, i)).join("")}</div>` : ""}
-    </div>`;
+    </div>
+    ${bits.length ? `<div class="jobbar">${bits.join("")}</div>` : ""}`;
+  app.classList.toggle("has-jobbar", bits.length > 0);
   $$("[data-act]", v).forEach((b) => b.addEventListener("click", (e) => jobAction(b.dataset.act, e)));
   $$(".clip", v).forEach((el) => {
-    el.addEventListener("click", () => openSheet({ type: "clip", n: +el.dataset.n }));
+    const n = +el.dataset.n;
+    $(".open", el).addEventListener("click", () => openClip(n));
+    const cp = $("[data-copy-clip]", el);
+    if (cp) cp.addEventListener("click", () => { const c = S.job.clips.find((x) => x.n === n); if (c) copyText(clipText(c), "Description et hashtags copiés"); });
     if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
       el.addEventListener("mouseenter", () => hoverPlay(el, true));
       el.addEventListener("mouseleave", () => hoverPlay(el, false));
     }
   });
-  $$(".tl-seg", v).forEach((b) => b.addEventListener("click", () => openSheet({ type: "clip", n: +b.dataset.n })));
+  $$(".tl-seg", v).forEach((b) => b.addEventListener("click", () => openClip(+b.dataset.n)));
 }
 
 function hoverPlay(el, on) {
@@ -657,12 +715,16 @@ function clipCard(job, c, i) {
   else if (c.etat === "attente") busy = `<div class="busy"><span>En attente</span></div>`;
   else if (c.etat === "erreur") busy = `<div class="busy err"><span>Échec du rendu</span></div>`;
   const off = offsetOf(c);
-  return `<button class="clip" type="button" data-n="${c.n}">
-    <div class="frame" ${bg}><span class="rank">#${i + 1}</span><span class="tc">${tc(c.duree)}</span>${busy}</div>
+  return `<div class="clip" data-n="${c.n}">
+    <button class="open" type="button" aria-label="Ouvrir le clip ${i + 1} : ${esc(c.titre)}">
+      <div class="frame" ${bg}><span class="rank">#${i + 1}</span><span class="tc">${tc(c.duree)}</span>${busy}</div>
+    </button>
     <div class="info">
       <div class="cmeta"><span class="score ${scoreCls(c.score)}">${c.score}</span><span>${tc(c.debut + off)}–${tc(c.fin + off)}</span></div>
       <div class="ctitle">${esc(c.titre)}</div>
-    </div></button>`;
+    </div>
+    ${ready ? `<div class="quick"><a class="btn" href="${URLS.download(job.id, c.n, c.version)}" download aria-label="Télécharger le clip ${i + 1}">${icon("download")}Vidéo</a><button class="btn" type="button" data-copy-clip="${c.n}" aria-label="Copier la description et les hashtags du clip ${i + 1}">${icon("copy")}Texte</button></div>` : ""}
+  </div>`;
 }
 
 async function jobAction(act, ev) {
@@ -670,6 +732,7 @@ async function jobAction(act, ev) {
   if (!job) return;
   try {
     if (act === "menu") { toggleMenu(ev.currentTarget); return; }
+    if (act === "watch") { const first = job.clips.find((c) => c.etat === "pret"); if (first) openFeed(first.n); return; }
     if (act === "cancel") { await api("POST", `/api/projets/${job.id}/annuler`); toast("Annulation demandée"); }
     else if (act === "retry") { await api("POST", `/api/projets/${job.id}/relancer`); toast("Projet relancé", "ok"); }
     else if (act === "folder") { await api("POST", `/api/projets/${job.id}/dossier`); }
@@ -700,6 +763,7 @@ function toggleMenu(btn) {
   const m = document.createElement("div");
   m.className = "menu"; m.setAttribute("role", "menu");
   m.innerHTML = [
+    job.source_dispo && job.clips.length && !isActive(job) ? `<button type="button" data-m="regen" role="menuitem">${icon("wand")}Refaire la sélection</button>` : "",
     S.info.sur_pc ? `<button type="button" data-m="folder" role="menuitem">${icon("folder")}Ouvrir le dossier</button>` : "",
     job.source_dispo && job.etat === "termine" ? `<button type="button" data-m="free" role="menuitem">${icon("broom")}Libérer de l'espace</button>` : "",
     `<hr><button type="button" data-m="delete" class="danger" role="menuitem">${icon("trash")}Supprimer le projet</button>`,
@@ -715,10 +779,12 @@ function toggleMenu(btn) {
 /* ------------------------------------------------------------------ FENÊTRES */
 function openSheet(spec) {
   S.sheet = spec;
-  $("#sheetRoot").innerHTML = `<div class="sheet-wrap" id="sheetWrap"><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>`;
+  if (S.feed) { spec.overFeed = true; pauseFeed(); }
+  $("#sheetRoot").innerHTML = `<div class="sheet-wrap${spec.overFeed ? " over-feed" : ""}" id="sheetWrap"><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>`;
   $("#sheetWrap").addEventListener("click", (e) => { if (e.target.id === "sheetWrap") closeSheet(); });
   document.body.style.overflow = "hidden";
-  if (spec.type === "clip") drawClipSheet();
+  if (spec.type === "opt") drawOptSheet(spec.group);
+  else if (spec.type === "clip") drawClipSheet();
   else if (spec.type === "regen") drawRegenSheet();
   else if (spec.type === "phone") drawPhoneSheet();
 }
@@ -727,7 +793,8 @@ function closeSheet() {
   if (vid) { vid.pause(); vid.removeAttribute("src"); vid.load(); }
   $("#sheetRoot").innerHTML = "";
   S.sheet = null;
-  document.body.style.overflow = "";
+  if (!S.feed) document.body.style.overflow = "";
+  else if (S.feed.current) { const v = $("video", S.feed.current); if (v) v.play().catch(() => {}); }
 }
 const bar = (title, lead = "") =>
   `<div class="sheet-bar">${lead}<h2>${title}</h2><button class="btn btn-ghost btn-icon" type="button" data-close aria-label="Fermer">${icon("x")}</button></div>`;
@@ -745,14 +812,14 @@ function drawClipSheet() {
   const sh = $("#sheet");
   sh.innerHTML = `${bar(`Clip #${idx + 1} <span class="faint mono small">sur ${job.clips.length}</span>`,
     `<button class="btn btn-ghost btn-icon" type="button" data-go="prev" ${prev ? "" : "disabled"} aria-label="Clip précédent">${icon("left")}</button><button class="btn btn-ghost btn-icon" type="button" data-go="next" ${next ? "" : "disabled"} aria-label="Clip suivant">${icon("right")}</button>`)}
-  <div class="sheet-body"><div class="inspector">
-    <div>
+  <div class="sheet-body"><div class="inspector" ${S.sheet.overFeed ? 'style="grid-template-columns:1fr"' : ""}>
+    ${S.sheet.overFeed ? "" : `<div>
       <div class="player" id="player">${playerInner(job, c)}</div>
       <div class="player-actions">
         <a class="btn btn-primary ${c.etat === "pret" ? "" : "hidden"}" id="dlBtn" href="${URLS.download(job.id, c.n, c.version)}" download>${icon("download")}Télécharger</a>
         <button class="btn" type="button" id="copyAll">${icon("copy")}Copier le texte</button>
       </div>
-    </div>
+    </div>`}
     <div class="stack" style="align-content:start">
       <div class="ins-head">
         <span class="big ${""}">${c.score}</span>
@@ -774,7 +841,8 @@ function drawClipSheet() {
     S.sheet.n = target.n; drawClipSheet();
   }));
   $$("[data-tab]", sh).forEach((b) => b.addEventListener("click", () => { S.sheet.tab = b.dataset.tab; $$("[data-tab]", sh).forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); }); drawTab(); }));
-  $("#copyAll").addEventListener("click", () => {
+  const ca = $("#copyAll");
+  if (ca) ca.addEventListener("click", () => {
     const d = $("#fDesc"), t = $("#fTags");
     copyText(`${d ? d.value : c.description}\n\n${t ? t.value : (c.hashtags || []).join(" ")}`, "Description et hashtags copiés");
   });
@@ -846,7 +914,8 @@ function refreshClipSheet() {
   const changed = c.version !== S.sheet.version || c.etat !== S.sheet.etat;
   if (changed || c.etat === "rendu") {
     S.sheet.version = c.version; S.sheet.etat = c.etat;
-    $("#player").innerHTML = playerInner(S.job, c);
+    const pl = $("#player");
+    if (pl) pl.innerHTML = playerInner(S.job, c);
     const dl = $("#dlBtn");
     if (dl) { dl.classList.toggle("hidden", c.etat !== "pret"); dl.href = URLS.download(S.job.id, c.n, c.version); }
     if (changed && c.etat === "pret") toast("Clip mis à jour", "ok");
@@ -928,6 +997,114 @@ function drawPhoneSheet() {
     : `<p class="muted">Ce PC n'est connecté à aucun Wi-Fi. Connecte-le puis relance Kairos.</p>`}
     </div>`;
   $("[data-close]", sh).addEventListener("click", closeSheet);
+}
+
+
+/* ------------------------------------------------------------------ FLUX PLEIN ÉCRAN (téléphone) */
+function reelHtml(job, c, i) {
+  const ready = c.etat === "pret";
+  const p = Math.round((c.progression || 0) * 100);
+  const media = ready
+    ? `<video playsinline loop muted preload="none" poster="${URLS.thumb(job.id, c.n, c.version)}" data-src="${URLS.video(job.id, c.n, c.version)}"></video>
+       <button class="tap" type="button" aria-label="Lecture ou pause"></button>
+       <div class="paused hidden"><svg viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></svg></div>`
+    : `<div class="wait"><span>${c.etat === "erreur" ? "Ce clip n'a pas pu être créé" : c.etat === "rendu" ? `Rendu ${p} %` : "En attente de rendu"}</span>${c.etat === "erreur" ? "" : `<div class="bar"><i style="width:${p}%"></i></div>`}</div>`;
+  return `<section class="reel" data-n="${c.n}" data-i="${i}">
+    ${media}<div class="shade"></div>
+    <div class="reel-info">
+      <div class="top"><span class="chip ${scoreCls(c.score)}">${c.score}</span><span>#${i + 1}</span><span>${tc(c.duree)}</span></div>
+      <div class="title">${esc(c.titre)}</div>
+      <div class="tags">${esc((c.hashtags || []).join(" "))}</div>
+    </div>
+    ${ready ? `<div class="rail">
+      <button type="button" data-r="sound"><span class="disc">${icon(S.feed && !S.feed.muted ? "volume" : "mute")}</span>Son</button>
+      <a class="primary" data-r="dl" href="${URLS.download(job.id, c.n, c.version)}" download><span class="disc">${icon("download")}</span>Télécharger</a>
+      <button type="button" data-r="copy"><span class="disc">${icon("copy")}</span>Copier</button>
+      <button type="button" data-r="edit"><span class="disc">${icon("edit")}</span>Modifier</button>
+    </div>` : ""}
+  </section>`;
+}
+
+function openFeed(startN) {
+  const job = S.job;
+  if (!job || !job.clips.length) return;
+  closeFeed();
+  S.feed = { muted: true, current: null, observer: null };
+  const root = document.createElement("div");
+  root.id = "feedRoot";
+  root.innerHTML = `<div class="feed-top"><button class="btn btn-icon" type="button" id="feedClose" aria-label="Fermer">${icon("left")}</button><span class="count" id="feedCount"></span></div>
+    <div class="feed" id="feed" role="region" aria-label="Clips en plein écran">${job.clips.map((c, i) => reelHtml(job, c, i)).join("")}</div>`;
+  document.body.appendChild(root);
+  document.body.style.overflow = "hidden";
+  const feedEl = $("#feed");
+  $("#feedClose").addEventListener("click", closeFeed);
+  $$(".reel", feedEl).forEach((reel) => {
+    const n = +reel.dataset.n;
+    const vid = $("video", reel);
+    const tap = $(".tap", reel);
+    if (tap) tap.addEventListener("click", () => {
+      if (!vid) return;
+      if (vid.paused) { vid.play().catch(() => {}); $(".paused", reel).classList.add("hidden"); }
+      else { vid.pause(); $(".paused", reel).classList.remove("hidden"); }
+    });
+    $$("[data-r]", reel).forEach((b) => b.addEventListener("click", () => {
+      const c = S.job && S.job.clips.find((x) => x.n === n);
+      if (!c) return;
+      if (b.dataset.r === "sound") {
+        S.feed.muted = !S.feed.muted;
+        $$("video", feedEl).forEach((v) => { v.muted = S.feed.muted; });
+        $$('[data-r="sound"] .disc', feedEl).forEach((d) => { d.innerHTML = icon(S.feed.muted ? "mute" : "volume"); });
+        if (vid && vid.paused) vid.play().catch(() => {});
+      } else if (b.dataset.r === "copy") {
+        copyText(clipText(c), "Description et hashtags copiés");
+      } else if (b.dataset.r === "edit") {
+        openSheet({ type: "clip", n, tab: "publier" });
+      }
+    }));
+  });
+  S.feed.observer = new IntersectionObserver((entries) => {
+    entries.forEach((en) => { if (en.isIntersecting && en.intersectionRatio >= 0.6) activateReel(en.target); });
+  }, { root: feedEl, threshold: [0.6] });
+  $$(".reel", feedEl).forEach((r) => S.feed.observer.observe(r));
+  const start = $(`.reel[data-n="${startN}"]`, feedEl) || $(".reel", feedEl);
+  feedEl.scrollTop = start.offsetTop;
+  activateReel(start);
+}
+
+function activateReel(reel) {
+  if (!S.feed || S.feed.current === reel) return;
+  S.feed.current = reel;
+  const feedEl = $("#feed");
+  const reels = $$(".reel", feedEl);
+  const idx = reels.indexOf(reel);
+  $("#feedCount").textContent = `${idx + 1} / ${reels.length}`;
+  reels.forEach((r, i) => {
+    const v = $("video", r);
+    if (!v) return;
+    if (Math.abs(i - idx) <= 1 && !v.getAttribute("src")) v.src = v.dataset.src; // préchargement des voisins
+    if (i === idx) {
+      v.muted = S.feed.muted;
+      v.currentTime = 0;
+      v.play().catch(() => {});
+      const pz = $(".paused", r); if (pz) pz.classList.add("hidden");
+    } else if (!v.paused) v.pause();
+  });
+}
+
+function pauseFeed() {
+  if (!S.feed) return;
+  $$("#feed video").forEach((v) => v.pause());
+}
+
+function closeFeed() {
+  const root = $("#feedRoot");
+  if (S.feed && S.feed.observer) S.feed.observer.disconnect();
+  if (root) {
+    $$("video", root).forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); });
+    root.remove();
+  }
+  S.feed = null;
+  if (!S.sheet) document.body.style.overflow = "";
 }
 
 /* ------------------------------------------------------------------ RÉGLAGES */
