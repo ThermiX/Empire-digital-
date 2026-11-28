@@ -53,6 +53,7 @@ DEFAULT_OPTIONS: dict = {
     "musique": True,          # musique de fond (si un fichier est ajouté dans Réglages)
     "logo": True,             # logo en filigrane (si un logo est ajouté dans Réglages)
     "logo_position": "haut-droite",
+    "seulement_video": False,  # télécharger la vidéo sans faire les clips
 }
 
 DEFAULT_SETTINGS: dict = {
@@ -138,7 +139,7 @@ def clean_options(raw: dict | None) -> dict:
         o["qualite"] = "1080"
     o["qualite"] = str(o["qualite"])
     for key in ("majuscules", "emojis", "hook_ecran", "barre_progression", "gemini", "coupes", "zooms", "sons",
-                "musique", "logo"):
+                "musique", "logo", "seulement_video"):
         o[key] = bool(o[key])
     if o["logo_position"] not in ("haut-gauche", "haut-droite", "bas-gauche", "bas-droite"):
         o["logo_position"] = "haut-droite"

@@ -65,6 +65,10 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
             raise RuntimeError("Cette vidéo n'a pas de son : impossible de trouver les moments forts.")
         jm.update(jid, duree=round(info.duration, 1))
         _check(cancel)
+        if opts.get("seulement_video"):  # l'utilisateur voulait juste la vidéo
+            jm.update(jid, force=True, etat="termine", etape="", progression=1.0, termine_le=_now(),
+                      message="Vidéo téléchargée")
+            return
 
         # 2. Transcription ---------------------------------------------------------------------
         transcript = _transcript(jm, jid, d, src, info, opts, offset, end_limit, rep, cancel)

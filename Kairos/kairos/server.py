@@ -266,7 +266,7 @@ async def create_jobs(request: Request):
         raise HTTPException(400, "Ce texte n'est pas un lien valide. Colle l'adresse complète (https://…).")
     if not created:
         raise HTTPException(400, "Colle au moins un lien de vidéo.")
-    config.save_settings({"options": options})
+    config.save_settings({"options": {**options, "seulement_video": False}})
     return {"projets": created, "refuses": refused}
 
 

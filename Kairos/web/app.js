@@ -239,6 +239,7 @@ function renderCreate() {
       </div>
       <button class="btn btn-primary btn-lg" id="go" type="button">Lancer</button>
     </div>
+    <button class="btn" type="button" id="goVideo">${icon("download")}Télécharger seulement la vidéo (sans faire les clips)</button>
   </div>`;
 
   renderFileZone();
@@ -260,7 +261,8 @@ function renderCreate() {
     } catch { toast("Autorise l'accès au presse-papiers, ou colle avec un appui long.", "err"); }
   });
   $("#pickFile").addEventListener("click", () => $("#fileInput").click());
-  $("#go").addEventListener("click", launch);
+  $("#go").addEventListener("click", () => launch());
+  $("#goVideo").addEventListener("click", () => launch(true));
   $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); recap(); } });
 
   document.ondragover = (e) => { e.preventDefault(); const z = $(".drop"); if (z) z.classList.add("over"); };
@@ -501,15 +503,16 @@ function renderFileZone() {
   }
 }
 
-async function launch() {
+async function launch(videoOnly = false) {
   const btn = $("#go");
   const links = $("#links").value.split(/\s+/).map((s) => s.trim()).filter(Boolean);
+  if (videoOnly && !links.length) { toast("Colle d'abord le lien de la vidéo YouTube.", "err"); $("#links").focus(); return; }
   if (!S.file && !links.length) { toast("Colle un lien ou choisis une vidéo.", "err"); $("#links").focus(); return; }
   btn.disabled = true;
   try {
-    if (S.file) await uploadFile(S.file);
+    if (S.file && !videoOnly) await uploadFile(S.file);
     if (links.length) {
-      const r = await api("POST", "/api/projets", { liens: links, options: S.opts });
+      const r = await api("POST", "/api/projets", { liens: links, options: { ...S.opts, seulement_video: videoOnly } });
       if (r.refuses && r.refuses.length) toast(`${r.refuses.length} ligne(s) ignorée(s) : ce n'étaient pas des liens.`, "err");
       $("#links").value = ""; store.del("sessionStorage", "cf_links");
       toast(r.projets.length > 1 ? `${r.projets.length} vidéos ajoutées à la file d'attente` : "Projet lancé", "ok");
@@ -679,7 +682,11 @@ function drawJob(job) {
   const menuBtn = `<div class="menu-wrap"><button class="btn btn-icon" type="button" data-act="menu" aria-label="Plus d'actions" aria-expanded="false">${icon("more")}</button></div>`;
   // barre d'actions sous le pouce (téléphone)
   const bits = [];
-  if (job.clips.some((c) => c.etat === "pret")) bits.push(`<button class="btn btn-primary" type="button" data-act="watch">${icon("play")}Regarder les clips</button>`);
+  const videoOnly = !job.clips.length && job.etat === "termine" && job.source_dispo;
+  if (videoOnly) {
+    bits.push(`<a class="btn btn-primary" href="${URLS.sourceDownload(job.id)}" download>${icon("download")}Enregistrer la vidéo</a>`);
+    bits.push(`<button class="btn" type="button" data-act="makeclips">${icon("wand")}Faire les clips</button>`);
+  } else if (job.clips.some((c) => c.etat === "pret")) bits.push(`<button class="btn btn-primary" type="button" data-act="watch">${icon("play")}Regarder les clips</button>`);
   else if (job.etat === "erreur" || job.etat === "annule") bits.push(`<button class="btn btn-primary" type="button" data-act="retry">${icon("refresh")}Réessayer</button>`);
   if (ready && !active) bits.push(`<a class="btn" href="${URLS.zip(job.id)}">${icon("download")}Tout (.zip)</a>`);
   if (active) bits.push(`<button class="btn" type="button" data-act="cancel">${icon("x")}Annuler</button>`);
@@ -695,12 +702,14 @@ function drawJob(job) {
       <div class="actions hide-sm">
         ${active ? `<button class="btn" data-act="cancel" type="button">${icon("x")}Annuler</button>` : ""}
         ${!active && (job.etat === "erreur" || job.etat === "annule") ? `<button class="btn" data-act="retry" type="button">${icon("refresh")}Réessayer</button>` : ""}
+        ${videoOnly ? `<button class="btn btn-primary" data-act="makeclips" type="button">${icon("wand")}Faire les clips</button>` : ""}
         ${ready ? `<button class="btn" data-act="watch" type="button">${icon("play")}Regarder</button>` : ""}
         ${ready ? `<a class="btn btn-primary" href="${URLS.zip(job.id)}">${icon("download")}Exporter (.zip)</a>` : ""}
         ${!active ? menuBtn : ""}
       </div>
     </div>
     <div class="stack">
+      ${videoOnly ? `<div class="notice">${icon("check")}<div><b>Vidéo téléchargée.</b> Appuie sur « Enregistrer la vidéo » pour la mettre dans ta galerie${isPhone() ? " (iPhone : ensuite Partager → Enregistrer la vidéo)" : ""}, ou sur « Faire les clips » pour que Kairos la découpe.</div></div>` : ""}
       ${sourcePanel(job)}
       ${active ? queuePanel(job) : ""}
       ${job.etat === "erreur" ? `<div class="notice err">${icon("alert")}<div><b>Le projet a échoué.</b> ${esc(job.erreur)}</div></div>` : ""}
@@ -857,6 +866,10 @@ async function jobAction(act, ev) {
   if (!job) return;
   try {
     if (act === "menu") { toggleMenu(ev.currentTarget); return; }
+    if (act === "makeclips") {
+      await api("POST", `/api/projets/${job.id}/regenerer`, { options: { ...S.opts, seulement_video: false } });
+      toast("Kairos fait les clips", "ok"); S.jobKey = ""; loadJob(job.id); pollJobs(); return;
+    }
     if (act === "watch") { const first = job.clips.find((c) => c.etat === "pret"); if (first) openFeed(first.n); return; }
     if (act === "cancel") { await api("POST", `/api/projets/${job.id}/annuler`); toast("Annulation demandée"); }
     else if (act === "retry") { await api("POST", `/api/projets/${job.id}/relancer`); toast("Projet relancé", "ok"); }
