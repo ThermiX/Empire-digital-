@@ -434,7 +434,7 @@ VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktim
 
 
 @app.get("/api/projets/{jid}/source")
-def source_video(jid: str):
+def source_video(jid: str, telecharger: int = 0):
     """La vidéo d'origine, pour la regarder dans l'interface (lecture par morceaux)."""
     job = manager().jobs.get(jid)
     if not job:
@@ -443,7 +443,12 @@ def source_video(jid: str):
     if not path or not Path(path).exists():
         raise HTTPException(404, "La vidéo n'est pas encore téléchargée.")
     media_type = VIDEO_TYPES.get(Path(path).suffix.lower(), "video/mp4")
-    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-cache"})
+    headers = {"Cache-Control": "no-cache"}
+    if telecharger:  # enregistrer la vidéo complète sur le téléphone ou le PC
+        name = download.safe_name(job.get("titre") or "video", "video") + Path(path).suffix.lower()
+        headers["Content-Disposition"] = (f"attachment; filename=\"video{Path(path).suffix.lower()}\"; "
+                                          f"filename*=UTF-8''{urllib.parse.quote(name)}")
+    return FileResponse(path, media_type=media_type, headers=headers)
 
 
 @app.get("/api/projets/{jid}/clips/{n}/video")

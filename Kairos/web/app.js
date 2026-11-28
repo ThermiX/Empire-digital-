@@ -6,18 +6,20 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const app = $("#app");
 
 /* Adresses des fichiers servis par le PC (remplaçables pour un aperçu hors ligne) */
-const URLS = window.KAIROS_URLS || {
+const URLS = {
   style: (id) => `/api/styles/${id}.png`,
   thumb: (jid, n, v) => `/api/projets/${jid}/clips/${n}/miniature${v ? `?v=${v}` : ""}`,
   video: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?v=${v}`,
   download: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?telecharger=1&v=${v}`,
   zip: (jid) => `/api/projets/${jid}/zip`,
   source: (jid) => `/api/projets/${jid}/source`,
+  sourceDownload: (jid) => `/api/projets/${jid}/source?telecharger=1`,
   cover: (jid, n, v) => `/api/projets/${jid}/clips/${n}/couverture?v=${v}`,
   coverDownload: (jid, n, v) => `/api/projets/${jid}/clips/${n}/couverture?telecharger=1&v=${v}`,
   logo: (v) => `/api/medias/logo.png?v=${v}`,
   qr: () => `/api/qr.svg?ts=${Date.now()}`,
 };
+Object.assign(URLS, window.KAIROS_URLS || {});
 
 /* Stockage du navigateur : peut être bloqué (navigation privée) */
 const store = {
@@ -760,7 +762,7 @@ function sourcePanel(job) {
     ? `<div id="srcSlot"></div>`
     : `<div class="src-wait" ${thumb ? `style="background-image:url('${esc(thumb)}')"` : ""}><div class="ov">${dl ? `Téléchargement ${Math.round((job.etape_progression || 0) * 100)} %` : "En attente…"}</div></div>`;
   return `<section class="panel source-panel">
-    <div class="panel-head"><h2 class="grow">Vidéo source</h2>${job.duree ? `<span class="label">${tc(job.duree)}</span>` : ""}</div>
+    <div class="panel-head"><h2 class="grow">Vidéo source</h2>${job.duree ? `<span class="label">${tc(job.duree)}</span>` : ""}${ready ? `<a class="btn btn-sm" href="${URLS.sourceDownload(job.id)}" download>${icon("download")}Vidéo complète</a>` : ""}</div>
     <div class="src-player">${media}</div>
     ${job.clips.length || (job.energie || []).length ? timelinePanel(job, true) : ""}
   </section>`;
