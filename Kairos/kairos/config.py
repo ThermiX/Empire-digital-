@@ -17,6 +17,7 @@ FONTS = ROOT / "assets" / "fonts"
 BIN = ROOT / "bin"
 WEB = ROOT / "web"
 SETTINGS_FILE = DATA / "reglages.json"
+MEDIAS = DATA / "medias"  # ta musique de fond et ton logo
 
 IS_WINDOWS = sys.platform.startswith("win")
 DEFAULT_PORT = int(os.environ.get("KAIROS_PORT", "8765"))
@@ -46,6 +47,12 @@ DEFAULT_OPTIONS: dict = {
     "debut": "",              # plage à analyser (optionnel) "hh:mm:ss"
     "fin": "",
     "gemini": True,           # utilisé seulement si une clé est enregistrée
+    "coupes": True,           # couper les blancs et les « euh »
+    "zooms": True,            # zooms dynamiques sur les mots forts et aux coupes
+    "sons": True,             # effets sonores (whoosh, pop)
+    "musique": True,          # musique de fond (si un fichier est ajouté dans Réglages)
+    "logo": True,             # logo en filigrane (si un logo est ajouté dans Réglages)
+    "logo_position": "haut-droite",
 }
 
 DEFAULT_SETTINGS: dict = {
@@ -60,7 +67,7 @@ _lock = threading.Lock()
 
 
 def ensure_dirs() -> None:
-    for d in (DATA, PROJECTS, MODELS, WHISPER_MODELS, BIN):
+    for d in (DATA, PROJECTS, MODELS, WHISPER_MODELS, BIN, MEDIAS):
         d.mkdir(parents=True, exist_ok=True)
 
 
@@ -130,8 +137,11 @@ def clean_options(raw: dict | None) -> dict:
     if str(o["qualite"]) not in ("720", "1080", "1440", "max"):
         o["qualite"] = "1080"
     o["qualite"] = str(o["qualite"])
-    for key in ("majuscules", "emojis", "hook_ecran", "barre_progression", "gemini"):
+    for key in ("majuscules", "emojis", "hook_ecran", "barre_progression", "gemini", "coupes", "zooms", "sons",
+                "musique", "logo"):
         o[key] = bool(o[key])
+    if o["logo_position"] not in ("haut-gauche", "haut-droite", "bas-gauche", "bas-droite"):
+        o["logo_position"] = "haut-droite"
     couleur = str(o.get("couleur") or "").strip()
     o["couleur"] = couleur if (len(couleur) == 7 and couleur.startswith("#")) else ""
     o["langue"] = str(o.get("langue") or "auto").strip().lower()[:5] or "auto"
@@ -141,6 +151,22 @@ def clean_options(raw: dict | None) -> dict:
     if o["style"] not in STYLES:
         o["style"] = "impact"
     return o
+
+
+MUSIC_EXT = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac")
+
+
+def music_file() -> Path | None:
+    for ext in MUSIC_EXT:
+        p = MEDIAS / f"musique{ext}"
+        if p.exists():
+            return p
+    return None
+
+
+def logo_file() -> Path | None:
+    p = MEDIAS / "logo.png"
+    return p if p.exists() else None
 
 
 def parse_timecode(text: str) -> float | None:

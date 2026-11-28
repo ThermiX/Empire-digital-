@@ -148,6 +148,7 @@ def info(request: Request):
         "sur_pc": is_local(request),
         "materiel": STATE.get("hardware"),
         "gemini": bool(s.get("gemini_key")),
+        "medias": medias_state(),
         "options": s["options"],
         "styles": [{"id": st.id, "nom": st.label, "description": st.desc, "couleur": st.active}
                    for st in captions.STYLES.values()],
@@ -454,6 +455,106 @@ def clip_video(jid: str, n: int, telecharger: int = 0):
         quoted = urllib.parse.quote(name)
         headers["Content-Disposition"] = f"attachment; filename=\"clip_{n:02d}.mp4\"; filename*=UTF-8''{quoted}"
     return FileResponse(path, media_type="video/mp4", headers=headers)
+
+
+@app.get("/api/projets/{jid}/clips/{n}/couverture")
+def clip_cover(jid: str, n: int, telecharger: int = 0):
+    path, clip, _ = _clip_file(jid, n, "couverture")
+    headers = {"Cache-Control": "no-cache"}
+    if telecharger:
+        headers["Content-Disposition"] = f"attachment; filename=\"clip_{n:02d}_couverture.jpg\""
+    return FileResponse(path, media_type="image/jpeg", headers=headers)
+
+
+# --------------------------------------------------------------------------------------------
+# Musique de fond et logo (ajoutés une fois, utilisés sur tous les clips)
+# --------------------------------------------------------------------------------------------
+def medias_state() -> dict:
+    m = config.music_file()
+    lg = config.logo_file()
+    meta = {}
+    try:
+        meta = json.loads((config.MEDIAS / "noms.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        meta = {}
+    return {
+        "musique": {"nom": meta.get("musique", m.name), "taille": m.stat().st_size} if m else None,
+        "logo": {"nom": meta.get("logo", lg.name), "v": int(lg.stat().st_mtime)} if lg else None,
+    }
+
+
+def _save_media_name(kind: str, name: str | None) -> None:
+    f = config.MEDIAS / "noms.json"
+    try:
+        meta = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        meta = {}
+    if name:
+        meta[kind] = name
+    else:
+        meta.pop(kind, None)
+    f.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+
+@app.put("/api/medias/{kind}")
+async def upload_media(kind: str, request: Request, nom: str = "fichier"):
+    if kind not in ("musique", "logo"):
+        raise HTTPException(404, "Inconnu.")
+    config.MEDIAS.mkdir(parents=True, exist_ok=True)
+    ext = Path(nom).suffix.lower()
+    data = b""
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > 60_000_000:
+            raise HTTPException(400, "Fichier trop gros (60 Mo maximum).")
+    if len(data) < 100:
+        raise HTTPException(400, "Le fichier reçu est vide.")
+    if kind == "logo":
+        try:
+            from PIL import Image
+
+            img = Image.open(io.BytesIO(data)).convert("RGBA")
+            img.thumbnail((600, 600))
+            img.save(config.MEDIAS / "logo.png")
+        except Exception:  # noqa: BLE001
+            raise HTTPException(400, "Ce fichier n'est pas une image (PNG ou JPG).")
+    else:
+        if ext not in config.MUSIC_EXT:
+            raise HTTPException(400, "Format non pris en charge. Envoie un MP3, M4A, WAV, OGG ou FLAC.")
+        for old in config.MEDIAS.glob("musique.*"):
+            old.unlink(missing_ok=True)
+        dst = config.MEDIAS / f"musique{ext}"
+        dst.write_bytes(data)
+        try:
+            info_m = await _in_thread(media.probe, dst)
+            if not info_m.has_audio:
+                raise ValueError
+        except Exception:  # noqa: BLE001
+            dst.unlink(missing_ok=True)
+            raise HTTPException(400, "Ce fichier n'est pas un son lisible.")
+    _save_media_name(kind, Path(nom).name)
+    return medias_state()
+
+
+@app.delete("/api/medias/{kind}")
+def delete_media(kind: str):
+    if kind == "logo":
+        (config.MEDIAS / "logo.png").unlink(missing_ok=True)
+    elif kind == "musique":
+        for old in config.MEDIAS.glob("musique.*"):
+            old.unlink(missing_ok=True)
+    else:
+        raise HTTPException(404, "Inconnu.")
+    _save_media_name(kind, None)
+    return medias_state()
+
+
+@app.get("/api/medias/logo.png")
+def media_logo():
+    lg = config.logo_file()
+    if not lg:
+        raise HTTPException(404, "Pas de logo.")
+    return FileResponse(lg, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/projets/{jid}/clips/{n}/miniature")

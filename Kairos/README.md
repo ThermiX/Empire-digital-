@@ -55,10 +55,19 @@ Le lien du QR code contient une clé secrète : personne d'autre sur le Wi-Fi ne
 4. Choisis le **style des sous-titres** (7 styles : Impact, Surligné, Karaoké, Comic, Néon, Minimal, Boîte), la couleur, la taille, la position, les emojis…
 5. Clique sur **Lancer**. Tu peux fermer la page : le travail continue sur le PC.
 
+### Montage automatique (réglable dans « Montage et effets »)
+- **Coupe des blancs et des « euh »** : les silences et les hésitations disparaissent, le rythme devient nerveux.
+- **Zooms dynamiques** : zoom sur les mots forts et à chaque coupe, comme les clips pros sur TikTok.
+- **Effets sonores** : un « whoosh » au début et un « pop » sur les mots forts (sons créés par Kairos, sans droits d'auteur).
+- **Musique de fond** : ajoute ta musique dans Réglages → Habillage ; son volume baisse tout seul quand quelqu'un parle.
+- **Ton logo** en filigrane, dans le coin de ton choix (Réglages → Habillage).
+- **Couverture** : une image d'accroche (grand titre sur une image du clip) à choisir comme couverture sur TikTok et Reels.
+- **3 titres au choix** pour chaque clip.
+
 Quand c'est prêt, chaque clip affiche son **score viral (0 à 100)** et le détail du calcul. Tu peux :
 - le regarder, le **télécharger**, **copier la description et les hashtags** en un clic ;
 - **corriger le texte** des sous-titres (le minutage est gardé), changer le style, le recadrage, avancer ou reculer le début et la fin, puis **recréer le clip** ;
-- **tout télécharger** en ZIP (vidéos + sous-titres .srt + descriptions) ;
+- **tout télécharger** en ZIP (vidéos + sous-titres .srt + couvertures + descriptions) ;
 - **refaire la sélection** avec d'autres réglages, sans refaire la transcription.
 
 ## Comment Kairos choisit les moments

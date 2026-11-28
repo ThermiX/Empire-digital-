@@ -250,8 +250,22 @@ def build(sentences: list[Sentence], s0: int, s1: int, clip_text: str, full_coun
         parts.append(f"« {teaser} »" if lang == "fr" else f"\"{teaser}\"")
     parts.append(cta)
     description = "\n\n".join(parts)
+    # 3 titres au choix (phrases différentes du clip)
+    titres = [title]
+    pool = []
+    if inner:
+        pool = sorted(inner, key=lambda s: s.hook + s.strength, reverse=True)
+    for cand in [hook_src] + pool:
+        if cand is None:
+            continue
+        alt = shorten(cand.text, 11, 72)
+        if alt and len(alt.split()) >= 3 and alt.lower() not in (t.lower() for t in titres):
+            titres.append(alt)
+        if len(titres) == 3:
+            break
     return {
         "titre": title,
+        "titres": titres,
         "hook": hook,
         "description": description,
         "hashtags": tags,

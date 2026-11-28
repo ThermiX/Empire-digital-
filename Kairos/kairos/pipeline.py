@@ -122,7 +122,7 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
         clips = []
         old = {c["n"]: c for c in job.get("clips", [])} if regenerate else {}
         for c in old.values():
-            for key in ("fichier", "miniature", "srt"):
+            for key in ("fichier", "miniature", "srt", "couverture"):
                 if c.get(key):
                     (d / c[key]).unlink(missing_ok=True)
         for k, c in enumerate(picked, 1):
@@ -138,6 +138,7 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
                 "debut_source": round(start + offset, 3), "score": c.score, "details": selection.parts_for_ui(c),
                 **meta, "texte": text, "mots": rel_words(clip_words, start), "etat": "attente", "progression": 0.0,
                 "fichier": f"clip_{k:02d}.mp4", "miniature": f"clip_{k:02d}.jpg", "srt": f"clip_{k:02d}.srt",
+                "couverture": f"clip_{k:02d}_couverture.jpg",
                 "options": {}, "note": "", "version": 1,
             })
         with jm.lock:
@@ -338,9 +339,12 @@ def render_one(jm, jid, clip, src, info, offset, opts, engine, cache, prog, canc
     out = d / clip["fichier"]
     thumb = d / clip["miniature"]
     thumb.unlink(missing_ok=True)
+    clip.setdefault("couverture", clip["fichier"].replace(".mp4", "_couverture.jpg"))
+    cover = d / clip["couverture"]
     hook = clip.get("hook", "") if copts.get("hook_ecran", True) else ""
     try:
-        render.render_clip(src, start, end, out, plan, info, clip["mots"], hook, copts, prog, cancel, thumb)
+        res = render.render_clip(src, start, end, out, plan, info, clip["mots"], hook, copts, prog, cancel, thumb,
+                                 cover)
     except media.Cancelled:
         clip["etat"] = "attente"
         raise
@@ -350,7 +354,10 @@ def render_one(jm, jid, clip, src, info, offset, opts, engine, cache, prog, canc
         clip["note"] = "Ce clip n'a pas pu être créé : " + str(exc)[:200]
         jm.save(jm.jobs[jid])
         return
-    (d / clip["srt"]).write_text(captions.to_srt(clip["mots"]), encoding="utf-8")
+    # sous-titres .srt et durée de la vidéo finale (après la coupe des blancs)
+    (d / clip["srt"]).write_text(captions.to_srt(res["mots"]), encoding="utf-8")
+    clip["duree"] = res["duree"]
+    clip["coupes"] = res["coupes"]
     clip["etat"] = "pret"
     clip["progression"] = 1.0
     clip["version"] = int(clip.get("version", 1)) + 1
@@ -464,7 +471,7 @@ def edit_clip(jm, jid: str, n: int, patch: dict) -> tuple[bool, str]:
                 offset = clip.get("debut_source", clip["debut"]) - clip["debut"]
                 dur = job.get("duree") or end
                 clip["debut"], clip["fin"] = max(0.0, start), min(end, dur)
-                clip["duree"] = round(clip["fin"] - clip["debut"], 1)
+                clip["duree"] = round(clip["fin"] - clip["debut"], 1)  # recalculée au rendu
                 clip["debut_source"] = round(clip["debut"] + offset, 3)
                 cw = words_between(words, clip["debut"], clip["fin"])
                 clip["mots"] = rel_words(cw, clip["debut"])
@@ -478,7 +485,8 @@ def edit_clip(jm, jid: str, n: int, patch: dict) -> tuple[bool, str]:
                 needs_render = True
         if isinstance(patch.get("options"), dict):
             allowed = {"style", "recadrage", "couleur", "taille", "position", "mots_par_ligne", "majuscules",
-                       "emojis", "hook_ecran", "barre_progression", "facecam", "split_ratio"}
+                       "emojis", "hook_ecran", "barre_progression", "facecam", "split_ratio", "coupes", "zooms",
+                       "sons", "musique", "logo", "logo_position"}
             merged = {**(clip.get("options") or {}), **{k: v for k, v in patch["options"].items() if k in allowed}}
             cleaned = config.clean_options({**job.get("options", {}), **merged})
             new_opts = {k: cleaned[k] for k in merged}
@@ -527,6 +535,8 @@ def zip_project(jm, jid: str) -> Path:
             z.write(f, f"{base}.mp4")
             if (d / c["srt"]).exists():
                 z.write(d / c["srt"], f"{base}.srt")
+            if c.get("couverture") and (d / c["couverture"]).exists():
+                z.write(d / c["couverture"], f"{base}_couverture.jpg")
             txt = f"{c.get('titre', '')}\n\n{c.get('description', '')}\n\n{' '.join(c.get('hashtags', []))}\n"
             z.writestr(f"{base}.txt", txt)
             lines.append(f"Clip {c['n']} · score {c.get('score')} · {media.fmt_time(c.get('debut_source', c['debut']))}"

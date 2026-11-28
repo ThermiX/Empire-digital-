@@ -482,6 +482,45 @@ def render_hook(text: str, width: int = 900) -> np.ndarray:
     return np.asarray(img)
 
 
+def render_cover(frame_bgr: np.ndarray, text: str) -> np.ndarray:
+    """Couverture 1080x1920 : une image du clip + le titre d'accroche en très gros (dernière ligne en jaune)."""
+    img = Image.fromarray(np.ascontiguousarray(frame_bgr[..., ::-1])).convert("RGBA")
+    W, H = img.size
+    shade = np.zeros((H, W, 4), dtype=np.uint8)
+    ys = np.linspace(0, 1, H)
+    alpha = np.clip((ys - 0.35) / 0.65, 0, 1) ** 1.4 * 215 + np.clip((0.22 - ys) / 0.22, 0, 1) * 110
+    shade[..., 3] = alpha[:, None].astype(np.uint8)
+    img = Image.alpha_composite(img, Image.fromarray(shade, "RGBA"))
+    text = strip_emoji(text or "").upper().strip(" .…")
+    if text:
+        size = 112
+        while True:
+            font = get_font("Poppins-Black.ttf", size, script_of(text))
+            words, lines, cur = text.split(), [], ""
+            for w in words:
+                test = (cur + " " + w).strip()
+                if font.getlength(test) > W - 140 and cur:
+                    lines.append(cur)
+                    cur = w
+                else:
+                    cur = test
+            if cur:
+                lines.append(cur)
+            if len(lines) <= 4 or size <= 64:
+                break
+            size -= 8
+        asc, desc = font.getmetrics()
+        lh = int((asc + desc) * 1.02)
+        y = int(H * 0.64 - lh * len(lines) / 2)
+        d = ImageDraw.Draw(img)
+        for i, line in enumerate(lines):
+            color = (255, 232, 31, 255) if i == len(lines) - 1 and len(lines) > 1 else (255, 255, 255, 255)
+            d.text((W / 2, y + lh / 2), line, font=font, anchor="mm", fill=color,
+                   stroke_width=max(6, size // 11), stroke_fill=(0, 0, 0, 255))
+            y += lh
+    return np.asarray(img.convert("RGB"))[..., ::-1].copy()
+
+
 def to_srt(words: list[dict], max_words: int = 6) -> str:
     pages = make_pages(words, max_words, False)
 

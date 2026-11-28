@@ -13,6 +13,9 @@ const URLS = window.KAIROS_URLS || {
   download: (jid, n, v) => `/api/projets/${jid}/clips/${n}/video?telecharger=1&v=${v}`,
   zip: (jid) => `/api/projets/${jid}/zip`,
   source: (jid) => `/api/projets/${jid}/source`,
+  cover: (jid, n, v) => `/api/projets/${jid}/clips/${n}/couverture?v=${v}`,
+  coverDownload: (jid, n, v) => `/api/projets/${jid}/clips/${n}/couverture?telecharger=1&v=${v}`,
+  logo: (v) => `/api/medias/logo.png?v=${v}`,
   qr: () => `/api/qr.svg?ts=${Date.now()}`,
 };
 
@@ -324,11 +327,23 @@ function drawRows() {
   const rows = [
     ["sortie", "film", "Clips", `${o.nb_clips} clips · ${o.duree} s chacun · ${o.fps} i/s`],
     ["cadrage", "crop", "Cadrage 9:16", CROP_NAMES[o.recadrage] + (o.recadrage === "split" ? ` · jeu ${Math.round(o.split_ratio * 100)} %` : "")],
+    ["effets", "wand", "Montage et effets", effectsSummary()],
     ["soustitres", "captions", "Sous-titres", `${styleName(o.style)} · ${o.mots_par_ligne} mot${o.mots_par_ligne > 1 ? "s" : ""} · ${SIZE_NAMES[o.taille] || o.taille}${o.emojis ? " · emojis" : ""}`],
     ["avance", "sliders", "Avancé", `Transcription ${MODEL_NAMES[o.modele] || o.modele} · ${lang} · ${o.qualite === "max" ? "meilleure qualité" : o.qualite + "p"}`],
   ];
   el.innerHTML = rows.map(([k, ic, t, v]) => `<button class="srow-btn" type="button" data-opt="${k}"><span class="ic">${icon(ic)}</span><span class="txt"><b>${t}</b><span>${esc(v)}</span></span>${icon("chev")}</button>`).join("");
   $$("[data-opt]", el).forEach((b) => b.addEventListener("click", () => openSheet({ type: "opt", group: b.dataset.opt })));
+}
+
+function effectsSummary() {
+  const o = S.opts, m = (S.info && S.info.medias) || {};
+  const bits = [];
+  if (o.coupes) bits.push("coupe des blancs");
+  if (o.zooms) bits.push("zooms");
+  if (o.sons) bits.push("sons");
+  if (o.musique && m.musique) bits.push("musique");
+  if (o.logo && m.logo) bits.push("logo");
+  return bits.length ? bits.join(" · ") : "Aucun effet";
 }
 
 function changed() { saveOpts(); drawRows(); recap(); }
@@ -365,7 +380,7 @@ function drawOptSheet(group) {
   const o = S.opts;
   const sh = $("#sheet");
   sh.classList.add("opt");
-  const titles = { sortie: "Clips", cadrage: "Cadrage 9:16", soustitres: "Sous-titres", avance: "Réglages avancés" };
+  const titles = { sortie: "Clips", cadrage: "Cadrage 9:16", soustitres: "Sous-titres", avance: "Réglages avancés", effets: "Montage et effets" };
   let body = "";
   if (group === "sortie") {
     body = `
@@ -393,6 +408,18 @@ function drawOptSheet(group) {
         <label class="field"><span class="label">Part du jeu</span>
           <select class="input" id="ratio">${[[0.5, "50 %"], [0.6, "60 %"], [0.67, "67 %"]].map(([v, l]) => `<option value="${v}" ${Math.abs(o.split_ratio - v) < 0.02 ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </div>`;
+  } else if (group === "effets") {
+    const m = S.info.medias || {};
+    body = `
+      <div>
+        ${sw("coupes", "Couper les blancs et les « euh »", "Rythme plus nerveux : les silences et les hésitations disparaissent")}
+        ${sw("zooms", "Zooms dynamiques", "Zoom sur les mots forts et à chaque coupe, comme sur TikTok")}
+        ${sw("sons", "Effets sonores", "Un « whoosh » au début, un « pop » sur les mots forts")}
+        ${m.musique ? sw("musique", "Musique de fond", `${esc(m.musique.nom)} · le volume baisse quand quelqu'un parle`) : `<div class="switch-row" style="cursor:default"><span class="txt">Musique de fond<small>Ajoute ta musique dans Réglages → Habillage.</small></span></div>`}
+        ${m.logo ? sw("logo", "Ton logo sur les clips", "En filigrane, dans un coin") : `<div class="switch-row" style="cursor:default"><span class="txt">Ton logo<small>Ajoute ton logo dans Réglages → Habillage.</small></span></div>`}
+      </div>
+      ${m.logo ? `<div class="field"><span class="label">Position du logo</span>
+        <div class="seg full" id="logoPos">${[["haut-gauche", "Haut gauche"], ["haut-droite", "Haut droite"], ["bas-gauche", "Bas gauche"], ["bas-droite", "Bas droite"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${o.logo_position === v ? "on" : ""}">${l}</button>`).join("")}</div></div>` : ""}`;
   } else if (group === "soustitres") {
     body = `
       <div class="tiles styles" id="styles">
@@ -441,6 +468,7 @@ function drawOptSheet(group) {
     dur.addEventListener("input", () => { o.duree = +dur.value; $("#durVal").textContent = dur.value + " s"; fill(dur); changed(); });
   }
   pick("#fpsSeg", (v) => { o.fps = +v; });
+  pick("#logoPos", (v) => { o.logo_position = v; });
   pick("#crop", (v) => { o.recadrage = v; $("#splitOpts").classList.toggle("hidden", v !== "split"); });
   pick("#styles", (v) => { o.style = v; });
   pick("#colors", (v) => { o.couleur = v; });
@@ -953,11 +981,16 @@ function drawTab() {
   if (tab === "publier") {
     body.innerHTML = `<div class="stack">
       <label class="field"><span class="label">Titre</span><div class="copyable"><input class="input" id="fTitle" value="${esc(c.titre)}"><button class="btn btn-ghost btn-icon" type="button" data-copy="fTitle" aria-label="Copier le titre">${icon("copy")}</button></div></label>
+      ${(c.titres || []).length > 1 ? `<div class="field"><span class="label">Autres titres proposés</span><div class="title-alts">${c.titres.map((t) => `<button type="button" class="alt" data-alt="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>` : ""}
       <label class="field"><span class="label">Description</span><div class="copyable"><textarea class="input" id="fDesc" rows="6">${esc(c.description)}</textarea><button class="btn btn-ghost btn-icon" type="button" data-copy="fDesc" aria-label="Copier la description">${icon("copy")}</button></div></label>
       <label class="field"><span class="label">Hashtags</span><div class="copyable"><input class="input mono" id="fTags" value="${esc((c.hashtags || []).join(" "))}"><button class="btn btn-ghost btn-icon" type="button" data-copy="fTags" aria-label="Copier les hashtags">${icon("copy")}</button></div></label>
       <div class="row"><button class="btn" type="button" id="saveMeta">${icon("check")}Enregistrer</button><span class="hint">Sur iPhone : ouvre la vidéo, puis Partager → Enregistrer la vidéo.</span></div>
+      ${c.couverture && c.etat === "pret" ? `<div class="field"><span class="label">Couverture (image d'accroche pour TikTok et Reels)</span>
+        <div class="cover-row"><img class="cover" src="${URLS.cover(job.id, c.n, c.version)}" alt="Couverture du clip">
+        <div class="stack"><p class="hint" style="margin:0">À choisir comme couverture au moment de publier.</p><a class="btn" href="${URLS.coverDownload(job.id, c.n, c.version)}" download>${icon("download")}Télécharger l'image</a></div></div></div>` : ""}
     </div>`;
     $$("[data-copy]", body).forEach((b) => b.addEventListener("click", () => copyText($("#" + b.dataset.copy).value)));
+    $$("[data-alt]", body).forEach((b) => b.addEventListener("click", () => { $("#fTitle").value = b.dataset.alt; toast("Titre choisi : pense à enregistrer"); }));
     $("#saveMeta").addEventListener("click", () => saveClip(false));
   } else if (tab === "modifier") {
     const o = { ...job.options, ...(c.options || {}) };
@@ -969,6 +1002,11 @@ function drawTab() {
         <label class="field"><span class="label">Cadrage</span><select class="input" id="eCrop">${CROP.map((m) => `<option value="${m.id}" ${o.recadrage === m.id ? "selected" : ""}>${m.t}</option>`).join("")}</select></label>
         <div class="field"><span class="label">Entrée</span><div class="nudge"><button type="button" data-nudge="debut:-1">−1 s</button><span class="val" id="vDeb">${tc(e.debut + off)}</span><button type="button" data-nudge="debut:1">+1 s</button></div></div>
         <div class="field"><span class="label">Sortie</span><div class="nudge"><button type="button" data-nudge="fin:-1">−1 s</button><span class="val" id="vFin">${tc(e.fin + off)}</span><button type="button" data-nudge="fin:1">+1 s</button></div></div>
+      </div>
+      <div>
+        ${clipSw("coupes", o, "Couper les blancs et les « euh »")}
+        ${clipSw("zooms", o, "Zooms dynamiques")}
+        ${clipSw("sons", o, "Effets sonores")}
       </div>
       <label class="field"><span class="label">Texte des sous-titres</span><textarea class="input" id="fWords" rows="7" placeholder="Chargement…"></textarea></label>
       <p class="hint">Corrige une faute de transcription : le minutage des mots inchangés est conservé.</p>
@@ -995,6 +1033,9 @@ function drawTab() {
     </div>`;
   }
 }
+
+const clipSw = (key, o, title) =>
+  `<label class="switch-row"><span class="txt">${title}</span><span class="switch"><input type="checkbox" data-ck="${key}" ${o[key] !== false ? "checked" : ""}><span></span></span></label>`;
 
 function playerInner(job, c) {
   if (c.etat === "pret") return `<video controls playsinline preload="metadata" poster="${URLS.thumb(job.id, c.n, c.version)}" src="${URLS.video(job.id, c.n, c.version)}"></video>`;
@@ -1035,6 +1076,7 @@ async function saveClip(render) {
   if (render) {
     body.hook = $("#fHook").value;
     body.options = { style: $("#eStyle").value, recadrage: $("#eCrop").value };
+    $$("[data-ck]").forEach((inp) => { body.options[inp.dataset.ck] = inp.checked; });
     const e = S.sheet.edit;
     if (Math.abs(e.debut - c.debut) > 0.01 || Math.abs(e.fin - c.fin) > 0.01) { body.debut = e.debut; body.fin = e.fin; }
     const ta = $("#fWords");
@@ -1225,6 +1267,10 @@ async function renderSettings() {
         <select class="input" id="cookies">${[["", "Ne pas utiliser"], ["firefox", "Firefox"], ["edge", "Microsoft Edge"], ["chrome", "Google Chrome"], ["brave", "Brave"], ["opera", "Opera"]].map(([v, l]) => `<option value="${v}" ${s.cookies_navigateur === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </section>
     <section class="panel">
+      <div class="panel-head"><h2 class="grow">Habillage des clips</h2></div>
+      <div id="medias"></div>
+    </section>
+    <section class="panel">
       <div class="panel-head"><h2 class="grow">Apparence</h2></div>
       <div class="srow"><div class="lbl">Thème<small>Automatique suit le réglage du téléphone ou de Windows.</small></div>
         <div class="seg" id="theme">${[["auto", "Automatique"], ["light", "Clair"], ["dark", "Sombre"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${theme === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
@@ -1264,6 +1310,45 @@ async function renderSettings() {
   });
   const qb = $("#qrBtn");
   if (qb) qb.addEventListener("click", () => openSheet({ type: "phone" }));
+  drawMedias();
+}
+
+/* Musique de fond et logo : envoyés une fois, utilisés sur tous les clips */
+function drawMedias() {
+  const box = $("#medias");
+  if (!box) return;
+  const m = S.info.medias || {};
+  box.innerHTML = `
+    <div class="srow"><div class="lbl">Musique de fond<small>MP3, M4A ou WAV. Elle joue doucement sous les clips et baisse quand quelqu'un parle. Utilise une musique libre de droits.</small></div>
+      <div class="media-row">${m.musique ? `<span class="pill">${icon("film")}${esc(m.musique.nom)}</span><button class="btn btn-ghost btn-danger" type="button" data-del="musique">Retirer</button>` : ""}
+        <button class="btn" type="button" data-up="musique">${icon("upload")}${m.musique ? "Changer" : "Ajouter une musique"}</button></div></div>
+    <div class="srow"><div class="lbl">Ton logo<small>PNG (fond transparent de préférence) ou JPG. Il s'affiche en filigrane dans un coin de chaque clip.</small></div>
+      <div class="media-row">${m.logo ? `<img class="logo-prev" src="${URLS.logo(m.logo.v)}" alt="Ton logo"><button class="btn btn-ghost btn-danger" type="button" data-del="logo">Retirer</button>` : ""}
+        <button class="btn" type="button" data-up="logo">${icon("upload")}${m.logo ? "Changer" : "Ajouter un logo"}</button></div></div>
+    <input type="file" id="mediaInput" class="sr">`;
+  const input = $("#mediaInput", box);
+  $$("[data-up]", box).forEach((b) => b.addEventListener("click", () => {
+    input.dataset.kind = b.dataset.up;
+    input.accept = b.dataset.up === "logo" ? "image/png,image/jpeg,image/webp" : "audio/*,.mp3,.m4a,.wav,.ogg,.flac";
+    input.click();
+  }));
+  input.addEventListener("change", async () => {
+    const f = input.files[0];
+    if (!f) return;
+    try {
+      const res = await fetch(`/api/medias/${input.dataset.kind}?nom=${encodeURIComponent(f.name)}`, { method: "PUT", body: f });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "L'envoi a échoué.");
+      S.info.medias = data;
+      toast(input.dataset.kind === "logo" ? "Logo ajouté" : "Musique ajoutée", "ok");
+      drawMedias();
+    } catch (e) { toast(e.message, "err"); }
+    input.value = "";
+  });
+  $$("[data-del]", box).forEach((b) => b.addEventListener("click", async () => {
+    try { S.info.medias = await api("DELETE", `/api/medias/${b.dataset.del}`); toast("Retiré", "ok"); drawMedias(); }
+    catch (e) { toast(e.message, "err"); }
+  }));
 }
 
 /* ------------------------------------------------------------------ schémas de cadrage */

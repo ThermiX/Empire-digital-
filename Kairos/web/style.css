@@ -445,6 +445,13 @@ details.adv .panel-body { padding-top: 0; }
 .copyable .input { padding-right: 40px; }
 .copyable .btn { position: absolute; top: 4px; right: 4px; min-height: 28px; width: 28px; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.title-alts { display: grid; gap: 6px; }
+.title-alts .alt { text-align: left; padding: 8px 10px; border-radius: var(--r-sm); border: 1px dashed var(--line-2); background: transparent; color: var(--ink-2); cursor: pointer; font-size: 13px; line-height: 1.35; }
+.title-alts .alt:hover { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+.cover-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: center; }
+.cover-row .cover { width: 96px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--sunken); }
+.media-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.media-row .logo-prev { width: 52px; height: 52px; object-fit: contain; border-radius: var(--r-sm); border: 1px solid var(--line); background: repeating-conic-gradient(var(--sunken) 0 25%, var(--panel) 0 50%) 0 0 / 12px 12px; }
 .tag { font-family: var(--mono); font-size: 12px; padding: 3px 7px; border-radius: 4px; background: var(--sunken); border: 1px solid var(--line); color: var(--ink-2); }
 .breakdown { display: grid; gap: 9px; }
 .bd { display: grid; grid-template-columns: 120px 1fr 32px; gap: 10px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
