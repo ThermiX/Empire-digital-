@@ -106,8 +106,17 @@ async function api(method, url, body) {
   }
   let data = null;
   try { data = await res.json(); } catch { /* réponse vide */ }
-  if (!res.ok) throw new Error((data && data.detail) || `Erreur ${res.status}`);
+  if (!res.ok) {
+    const err = new Error((data && data.detail) || `Erreur ${res.status}`);
+    err.sheet = data && data.sheet;
+    throw err;
+  }
   return data;
+}
+
+function showError(e) {
+  if (e && e.sheet) openSheet({ type: "info", ...e.sheet });
+  else toast(e.message, "err");
 }
 
 function toast(msg, type = "") {
@@ -238,7 +247,7 @@ function renderCreate() {
   app.innerHTML = `
   <div class="home">
     <section class="hero">
-      <span class="pill-badge">${icon("bolt")}IA de clipping <span class="sep">·</span> 100 % gratuite <span class="sep">·</span> sur ton PC</span>
+      <span class="pill-badge">${icon("bolt")}<span>IA de clipping</span><span class="sep">·</span><span>100 % gratuite</span><span class="sep xs-hide">·</span><span class="xs-hide">sur ton PC</span></span>
       <h1>Transforme tes vidéos en <span class="grad-text">clips viraux</span>, automatiquement.</h1>
       <p class="lead">Colle une URL YouTube ou décris une idée. Kairos trouve les meilleurs moments, découpe, sous-titre et monte des vidéos prêtes à poster sur TikTok, Reels et Shorts.</p>
       <div class="modes" role="tablist" aria-label="Type de création">
@@ -355,7 +364,12 @@ function renderCreate() {
   $("#pickFile").addEventListener("click", () => $("#fileInput").click());
   $("#go").addEventListener("click", (e) => { e.preventDefault(); launch(); });
   $("#goVideo").addEventListener("click", () => launch(true));
-  $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); recap(); } });
+  $("#fileInput").addEventListener("change", (e) => {
+    if (!e.target.files[0]) return;
+    S.file = e.target.files[0];
+    renderFileZone(); recap();
+    launch();
+  });
   // mode idée
   const idea = $("#ideaText");
   idea.value = store.get("sessionStorage", "cf_idea_text") || "";
@@ -373,7 +387,7 @@ function renderCreate() {
     const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (!f || S.route === "reglages") return;
     S.file = f;
-    if (S.route && S.route !== "creer") location.hash = "#creer"; else { renderFileZone(); recap(); }
+    if (S.route && S.route !== "creer") location.hash = "#creer"; else { renderFileZone(); recap(); launch(); }
   };
   recap();
 }
@@ -411,7 +425,7 @@ async function launchIdea() {
     location.hash = `#projet-${r.projet.id}`;
     pollJobs();
   } catch (e) {
-    toast(e.message, "err");
+    showError(e);
   } finally {
     if (btn.isConnected) btn.disabled = false;
   }
@@ -663,7 +677,7 @@ async function launch(videoOnly = false) {
     S.lastUploadId = null;
     pollJobs();
   } catch (e) {
-    toast(e.message, "err");
+    showError(e);
   } finally {
     if (btn.isConnected) btn.disabled = false;
   }
@@ -851,8 +865,8 @@ function drawJob(job) {
     </div>
     <div class="stack">
       ${videoOnly ? `<div class="notice">${icon("check")}<div><b>Vidéo téléchargée.</b> Appuie sur « Enregistrer la vidéo » pour la mettre dans ta galerie${isPhone() ? " (iPhone : ensuite Partager → Enregistrer la vidéo)" : ""}, ou sur « Faire les clips » pour que Kairos la découpe.</div></div>` : ""}
-      ${isIdea(job) ? "" : sourcePanel(job)}
       ${active ? queuePanel(job) : ""}
+      ${isIdea(job) ? "" : sourcePanel(job)}
       ${job.etat === "erreur" ? `<div class="notice err">${icon("alert")}<div><b>Le projet a échoué.</b> ${esc(job.erreur)}</div></div>` : ""}
       ${(job.notes || []).map((n) => `<div class="notice">${icon("info")}<div>${esc(n)}</div></div>`).join("")}
       ${job.clips.length ? `<div class="row" style="margin-top:6px"><h2 class="grow">${isIdea(job) ? "Ta vidéo" : "Clips"}</h2><span class="label">${isIdea(job) ? "Format 9:16" : "Classés par score viral"}</span></div>
@@ -1067,6 +1081,26 @@ function openSheet(spec) {
   else if (spec.type === "clip") drawClipSheet();
   else if (spec.type === "regen") drawRegenSheet();
   else if (spec.type === "phone") drawPhoneSheet();
+  else if (spec.type === "info") drawInfoSheet(spec);
+}
+
+function drawInfoSheet(spec) {
+  const sh = $("#sheet");
+  sh.classList.add("opt");
+  sh.style.maxWidth = "520px";
+  sh.innerHTML = `${bar(esc(spec.titre || "Information"))}
+    <div class="sheet-body stack">
+      ${(spec.paragraphes || [spec.texte || ""]).map((p) => `<p style="margin:0;color:var(--ink-2);line-height:1.55">${esc(p)}</p>`).join("")}
+      <div class="stack" style="gap:8px">${(spec.actions || []).map((a, i) => `<button class="btn ${i === 0 ? "btn-primary btn-lg" : ""}" type="button" data-info="${i}">${esc(a.label)}</button>`).join("")}
+        <button class="btn btn-ghost" type="button" data-close2>Fermer</button></div>
+    </div>`;
+  $("[data-close]", sh).addEventListener("click", closeSheet);
+  $("[data-close2]", sh).addEventListener("click", closeSheet);
+  $$("[data-info]", sh).forEach((b) => b.addEventListener("click", () => {
+    const a = spec.actions[+b.dataset.info];
+    closeSheet();
+    if (a.hash) location.hash = a.hash;
+  }));
 }
 function closeSheet() {
   const vid = $("#sheet video");

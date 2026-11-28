@@ -708,7 +708,7 @@ body::before { background: var(--glass); }
 .home { max-width: 1040px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
 .hero { position: relative; text-align: center; padding: 18px 0 4px; }
 .hero::before {
-  content: ""; position: absolute; inset: -40px -50vw 0; z-index: -1; pointer-events: none;
+  content: ""; position: absolute; inset: -40px -16px 0; z-index: -1; pointer-events: none;
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 44px 44px; mask-image: radial-gradient(60% 70% at 50% 30%, #000 30%, transparent 75%);
   -webkit-mask-image: radial-gradient(60% 70% at 50% 30%, #000 30%, transparent 75%);
@@ -826,3 +826,22 @@ body::before { background: var(--glass); }
 .hero .drop { max-width: 720px; margin: 12px auto 0; border-radius: 16px; }
 .hero .file-chip { border-radius: 16px; }
 .score.ai::before { background: var(--grad); }
+/* la page ne doit jamais défiler de gauche à droite sur téléphone */
+html { overflow-x: hidden; } /* seulement html : sur body, la barre du haut ne resterait plus collée */
+.shell { overflow-x: clip; }
+.home, .hero { max-width: 100%; }
+/* petits téléphones : les deux onglets tiennent sur une ligne */
+@media (max-width: 400px) {
+  .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .modes button { padding: 9px 8px; gap: 6px; }
+}
+.pill-badge > span { white-space: nowrap; }
+@media (max-width: 380px) { .pill-badge .xs-hide { display: none; } }
+@media (max-width: 360px) {
+  .modes button { font-size: 12.5px; }
+  .modes button svg.i { display: none; }
+}
+/* barre d'actions : les boutons rétrécissent (texte sur 2 lignes) au lieu de sortir de l'écran */
+.jobbar .btn { flex: 1 1 auto; min-width: 0; padding: 4px 12px; white-space: normal; line-height: 1.15; text-align: center; }
+.jobbar .btn svg.i { flex: none; }
+.jobbar .btn-icon { padding: 0; }
