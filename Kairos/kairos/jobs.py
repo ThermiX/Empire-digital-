@@ -106,6 +106,13 @@ class JobManager:
         self.tasks.put(("process", job["id"], None))
         return self.snapshot(job["id"])
 
+    def create_idea(self, texte: str, params: dict, options: dict) -> dict:
+        words = texte.split()
+        title = " ".join(words[:9]) + ("…" if len(words) > 9 else "")
+        job = self._new({"type": "idee", "texte": texte, **params}, options, title or "Vidéo depuis une idée")
+        self.tasks.put(("process", job["id"], None))
+        return self.snapshot(job["id"])
+
     def create_file(self, temp_path: Path, name: str, options: dict) -> dict:
         job = self._new({"type": "fichier", "nom": name}, options, Path(name).stem)
         ext = Path(name).suffix.lower() or ".mp4"
@@ -129,6 +136,7 @@ class JobManager:
                 s = {k: job.get(k) for k in ("id", "titre", "etat", "etape", "progression", "message", "cree_le",
                                               "termine_le", "duree", "langue", "erreur", "auteur")}
                 s["source"] = job.get("source", {}).get("url") or job.get("source", {}).get("nom")
+                s["type"] = job.get("source", {}).get("type", "")
                 s["nb_clips"] = sum(1 for c in job.get("clips", []) if c.get("etat") == "pret")
                 s["nb_clips_total"] = len(job.get("clips", []))
                 best = sorted(job.get("clips", []), key=lambda c: c.get("score", 0), reverse=True)

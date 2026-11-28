@@ -89,3 +89,33 @@ Extraits :
             last_err = exc
             continue
     raise RuntimeError(str(last_err) if last_err else "Réponse Gemini vide")
+
+
+def write_script(key: str, model: str, idea: str, seconds: int, lang: str = "fr") -> dict:
+    """Écrit le script d'une vidéo courte à partir d'une idée (accroche, phrases courtes, appel à l'action)."""
+    langue = "français" if lang.startswith("fr") else "anglais"
+    words = int(seconds * 2.5)
+    prompt = f"""Tu es un scénariste de vidéos virales pour TikTok, Reels et Shorts.
+Idée de la vidéo : « {idea} »
+Écris le texte de la voix off en {langue}, environ {words} mots ({seconds} secondes), à la deuxième personne (« tu »).
+Règles : la première phrase est une accroche très forte (question, chiffre ou affirmation choc) ; des phrases courtes ;
+du concret ; un rythme rapide ; termine par une phrase qui pousse à s'abonner ou commenter. Pas d'emojis dans le texte.
+Découpe le texte en scènes (une ou deux phrases par scène). Pour chaque scène, donne :
+- "texte" : les phrases exactes de la scène ;
+- "recherche" : 2 à 3 mots-clés EN ANGLAIS pour trouver une vidéo d'illustration (ex. "money wallet cash") ;
+- "emoji" : un seul emoji qui illustre la scène.
+Réponds UNIQUEMENT en JSON :
+{{"titre": "...", "hook": "accroche de 8 mots max", "scenes": [{{"texte": "...", "recherche": "...", "emoji": "..."}}],
+"description": "1 à 2 phrases avec 1 emoji", "hashtags": ["#...", "#..."]}}"""
+    last = None
+    for m in _models(model):
+        try:
+            data = _parse_json(_call(key, m, prompt, timeout=120))
+            scenes = [s for s in data.get("scenes", []) if isinstance(s, dict) and str(s.get("texte", "")).strip()]
+            if scenes:
+                data["scenes"] = scenes
+                return data
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+    raise RuntimeError("Gemini n'a pas pu écrire le script" + (f" ({str(last)[:120]})" if last else "") +
+                       ". Vérifie ta clé dans Réglages, ou écris directement ton texte.")

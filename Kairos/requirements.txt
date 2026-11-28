@@ -10,3 +10,5 @@ numpy
 Pillow>=10.1
 segno>=1.5
 requests>=2.31
+edge-tts>=7.0             # voix off gratuites (vidéos depuis une idée)
+pyttsx3>=2.90 ; sys_platform == "win32"   # voix de secours intégrées à Windows

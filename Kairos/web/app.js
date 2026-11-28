@@ -39,6 +39,14 @@ const STEPS = [
   ["analyse", "Recherche des moments forts"],
   ["rendu", "Recadrage et sous-titres"],
 ];
+const IDEA_STEPS = [
+  ["telechargement", "Écriture du script"],
+  ["transcription", "Voix off"],
+  ["analyse", "Fond et images"],
+  ["rendu", "Montage et sous-titres"],
+];
+const isIdea = (j) => !!(j && j.source && (j.source.type === "idee" || j.type === "idee")) || (j && j.type === "idee");
+const scoreHtml = (c) => (c.score == null ? `<span class="score ai">IA</span>` : `<span class="score ${scoreCls(c.score)}">${c.score}</span>`);
 const STEP_SHORT = { telechargement: "Téléchargement", transcription: "Transcription", analyse: "Analyse", rendu: "Rendu" };
 const STATE_NAMES = { attente: "En file d'attente", en_cours: "En cours", termine: "Terminé", erreur: "Échec", annule: "Annulé" };
 const PARTS = {
@@ -134,7 +142,7 @@ function applyTheme(t) {
   if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
   else document.documentElement.removeAttribute("data-theme");
 }
-applyTheme(store.get("localStorage", "cf_theme"));
+applyTheme(store.get("localStorage", "cf_theme") || "dark");
 
 /* ------------------------------------------------------------------ démarrage */
 async function boot() {
@@ -210,43 +218,127 @@ function route() {
 }
 
 /* ------------------------------------------------------------------ NOUVEAU PROJET */
+const VOICES = [["henri", "Henri · homme"], ["denise", "Denise · femme"], ["remy", "Rémy · homme, énergique"], ["vivienne", "Vivienne · femme, énergique"]];
+const BACKGROUNDS = [["degrade", "Fond animé"], ["stock", "Vidéos d'illustration (Pexels)"]];
+const YT_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>`;
+
+function ideaState() {
+  if (!S.idea) {
+    let saved = null;
+    try { saved = JSON.parse(store.get("localStorage", "cf_idea") || "null"); } catch { /* ignore */ }
+    S.idea = { voix: "henri", duree: 45, fond: "degrade", ...(saved || {}) };
+  }
+  return S.idea;
+}
+
 function renderCreate() {
+  const mode = store.get("localStorage", "cf_mode") === "idee" ? "idee" : "video";
   const canPaste = !!(navigator.clipboard && navigator.clipboard.readText && window.isSecureContext);
+  const id = ideaState();
   app.innerHTML = `
-  <div class="create">
-    <div class="page-head" style="margin:0"><div class="grow">
-      <h1>Nouveau projet</h1>
-      <p class="sub">Colle un lien YouTube : Kairos trouve les meilleurs moments et sort au moins 7 clips verticaux sous-titrés.</p>
-    </div></div>
-    <section class="panel source-card">
-      <label class="source-box" for="links">${icon("link")}
-        <textarea id="links" rows="1" placeholder="Colle un lien : https://…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></textarea>
-      </label>
-      <div class="paste-row">
-        ${canPaste ? `<button class="btn" type="button" id="pasteBtn">${icon("copy")}Coller le lien</button>` : ""}
-        <button class="btn" type="button" id="pickFile">${icon("upload")}Importer une vidéo</button>
+  <div class="home">
+    <section class="hero">
+      <span class="pill-badge">${icon("bolt")}IA de clipping <span class="sep">·</span> 100 % gratuite <span class="sep">·</span> sur ton PC</span>
+      <h1>Transforme tes vidéos en <span class="grad-text">clips viraux</span>, automatiquement.</h1>
+      <p class="lead">Colle une URL YouTube ou décris une idée. Kairos trouve les meilleurs moments, découpe, sous-titre et monte des vidéos prêtes à poster sur TikTok, Reels et Shorts.</p>
+      <div class="modes" role="tablist" aria-label="Type de création">
+        <button type="button" role="tab" data-mode="video" class="${mode === "video" ? "on" : ""}" aria-selected="${mode === "video"}">${icon("scissors")}Clips d'une vidéo</button>
+        <button type="button" role="tab" data-mode="idee" class="${mode === "idee" ? "on" : ""}" aria-selected="${mode === "idee"}">${icon("sparkles")}Vidéo d'une idée</button>
       </div>
-      <div id="linkPreview"></div>
-      <div id="fileZone"></div>
-      <p class="hint" style="margin-top:8px">YouTube, TikTok, Twitch, Kick, X… Un lien par ligne pour mettre plusieurs vidéos en file d'attente.</p>
-      <input type="file" id="fileInput" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.ts,.flv" class="sr">
-    </section>
-    <section class="panel settings-list" id="rows" aria-label="Réglages du projet"></section>
-    <div class="launch">
-      <div class="grow">
-        <div class="recap" id="recap"></div>
+
+      <div id="modeVideo" class="${mode === "video" ? "" : "hidden"}">
+        <label class="urlbar" for="links">
+          <span class="yt">${YT_SVG}</span>
+          <textarea id="links" rows="1" placeholder="Colle une URL YouTube ici…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></textarea>
+          <button class="btn btn-primary go" id="go" type="button">Créer${icon("bolt")}</button>
+        </label>
+        <div id="linkPreview"></div>
+        <div id="fileZone"></div>
         <div class="upload hidden" id="upBar"><div class="bar"><i style="width:0%"></i></div><p class="hint mono" id="upTxt" style="margin-top:6px"></p></div>
+        <div class="under-bar">
+          ${canPaste ? `<button type="button" id="pasteBtn">Coller le lien</button>` : ""}
+          <button type="button" id="pickFile">Importer une vidéo</button>
+          <button type="button" id="goVideo">Télécharger seulement la vidéo</button>
+        </div>
+        <input type="file" id="fileInput" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.ts,.flv" class="sr">
       </div>
-      <button class="btn btn-primary btn-lg" id="go" type="button">Lancer</button>
-    </div>
-    <button class="btn" type="button" id="goVideo">${icon("download")}Télécharger seulement la vidéo (sans faire les clips)</button>
+
+      <div id="modeIdee" class="${mode === "idee" ? "" : "hidden"}">
+        <div class="idea-card">
+          <textarea id="ideaText" placeholder="Décris la vidéo que tu veux créer… (ex. : 3 erreurs d'argent à éviter à 20 ans)\nOu colle directement ton texte de voix off."></textarea>
+          <div class="chips">
+            <label class="chip-select">${icon("mic")}<select id="ideaVoice" aria-label="Voix">${VOICES.map(([v, l]) => `<option value="${v}" ${id.voix === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <label class="chip-select">${icon("clock")}<select id="ideaDur" aria-label="Durée">${[30, 45, 60].map((v) => `<option value="${v}" ${+id.duree === v ? "selected" : ""}>${v} s</option>`).join("")}</select></label>
+            <label class="chip-select">${icon("film")}<select id="ideaBg" aria-label="Fond">${BACKGROUNDS.map(([v, l]) => `<option value="${v}" ${id.fond === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <span class="chip-select" style="padding:0 12px"><span class="k">Format</span> 9:16</span>
+          </div>
+          <button class="btn btn-primary cta-big" id="goIdea" type="button">Générer${icon("bolt")}</button>
+          <p class="hint" style="margin:0">${S.info.gemini
+            ? "Kairos écrit le script avec Gemini, fait la voix off, le fond, les sous-titres et la musique."
+            : "Ton propre texte (40 mots ou plus) : aucune clé nécessaire. Pour qu'une idée courte devienne un script, ajoute la clé Gemini gratuite dans Réglages."}</p>
+        </div>
+      </div>
+
+      <div class="perks"><span>${icon("bolt")}100 % automatique</span><span>${icon("phone")}Optimisé TikTok</span><span>${icon("check")}Prêt à poster</span></div>
+    </section>
+
+    <section class="settings-block">
+      <div class="row"><span class="label grow">Réglages des clips</span><span class="recap hide-sm" id="recap" style="font-family:var(--mono);font-size:12px;color:var(--ink-3)"></span></div>
+      <div class="panel settings-list" id="rows" aria-label="Réglages du projet"></div>
+    </section>
+
+    <section class="showcase">
+      <div class="phone" id="phoneDemo"></div>
+      <div class="show-copy">
+        <div class="section-title" style="justify-items:start;text-align:left">
+          <span class="eyebrow">Le résultat</span>
+          <h2>Des clips <span class="grad-text">prêts à poster</span>, sans montage.</h2>
+          <p>Chaque clip sort en 1080 × 1920 avec sous-titres animés, accroche, zooms, sons, titre, description et hashtags.</p>
+        </div>
+        <div class="stat"><span class="ic">${icon("target")}</span><div><b>Score viral de 0 à 100</b><span>Énergie, rires, phrases fortes, moments les plus revus</span></div></div>
+        <div class="stat"><span class="ic">${icon("captions")}</span><div><b>Sous-titres mot par mot</b><span>7 styles, emojis, couleur au choix</span></div></div>
+        <div class="stat"><span class="ic">${icon("clock")}</span><div><b>7 à 30 clips par vidéo</b><span>De 15 à 90 secondes, jamais coupés au milieu d'une phrase</span></div></div>
+      </div>
+    </section>
+
+    <section class="stack" style="gap:22px">
+      <div class="section-title"><span class="eyebrow">Tout est inclus</span><h2>Le seul outil dont tu as besoin.</h2></div>
+      <div class="features">
+        ${[
+          ["target", "Meilleurs moments", "L'IA écoute, lit et regarde : pics d'énergie, rires, punchlines et passages que YouTube rejoue le plus."],
+          ["user", "Visage qui parle", "Le cadrage 9:16 suit la personne qui parle. Ou fond flou, écran partagé jeu + caméra, centré."],
+          ["captions", "Sous-titres animés", "Mot par mot, 7 styles pros, emojis automatiques, accroche affichée au début."],
+          ["scissors", "Montage automatique", "Coupe des blancs et des « euh », zooms dynamiques, whoosh et pop, ta musique et ton logo."],
+          ["sparkles", "Vidéo depuis une idée", "Une idée ou un texte devient une vidéo complète : voix off, fond, sous-titres et musique."],
+          ["hash", "Titres et hashtags", "3 titres au choix, description, hashtags et couverture pour chaque clip."],
+        ].map(([ic, t, d]) => `<div class="feature"><span class="ic">${icon(ic)}</span><h3>${t}</h3><p>${d}</p></div>`).join("")}
+      </div>
+    </section>
+
+    <section class="stack" style="gap:22px">
+      <div class="section-title"><span class="eyebrow">Comment ça marche</span><h2>3 étapes, quelques minutes.</h2></div>
+      <div class="steps3">
+        <div class="step3"><b>Colle ton lien</b><span>Une vidéo YouTube, un live Twitch ou Kick, ou une vidéo de ta galerie.</span></div>
+        <div class="step3"><b>Kairos travaille</b><span>Transcription, meilleurs moments, recadrage, sous-titres et montage, tout seul.</span></div>
+        <div class="step3"><b>Télécharge et poste</b><span>Regarde tes clips en plein écran, copie le texte, enregistre dans ta galerie.</span></div>
+      </div>
+    </section>
+    <p class="foot">Kairos ${esc(S.info.version)} · tourne sur ton PC · gratuit, sans abonnement</p>
   </div>`;
 
   renderFileZone();
   drawRows();
+  drawPhone();
+  $$("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    const m = b.dataset.mode;
+    store.set("localStorage", "cf_mode", m);
+    $$("[data-mode]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); });
+    $("#modeVideo").classList.toggle("hidden", m !== "video");
+    $("#modeIdee").classList.toggle("hidden", m !== "idee");
+  }));
   const links = $("#links");
   links.value = store.get("sessionStorage", "cf_links") || "";
-  const grow = () => { links.style.height = "auto"; links.style.height = Math.min(160, links.scrollHeight) + "px"; };
+  const grow = () => { links.style.height = "auto"; links.style.height = Math.min(120, links.scrollHeight) + "px"; };
   links.addEventListener("input", () => { store.set("sessionStorage", "cf_links", links.value); grow(); recap(); previewLink(); });
   links.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && links.value.trim() && !links.value.includes("\n")) { e.preventDefault(); launch(); } });
   grow();
@@ -261,9 +353,18 @@ function renderCreate() {
     } catch { toast("Autorise l'accès au presse-papiers, ou colle avec un appui long.", "err"); }
   });
   $("#pickFile").addEventListener("click", () => $("#fileInput").click());
-  $("#go").addEventListener("click", () => launch());
+  $("#go").addEventListener("click", (e) => { e.preventDefault(); launch(); });
   $("#goVideo").addEventListener("click", () => launch(true));
   $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) { S.file = e.target.files[0]; renderFileZone(); recap(); } });
+  // mode idée
+  const idea = $("#ideaText");
+  idea.value = store.get("sessionStorage", "cf_idea_text") || "";
+  idea.addEventListener("input", () => store.set("sessionStorage", "cf_idea_text", idea.value));
+  const saveIdea = () => store.set("localStorage", "cf_idea", JSON.stringify(S.idea));
+  $("#ideaVoice").addEventListener("change", (e) => { S.idea.voix = e.target.value; saveIdea(); });
+  $("#ideaDur").addEventListener("change", (e) => { S.idea.duree = +e.target.value; saveIdea(); });
+  $("#ideaBg").addEventListener("change", (e) => { S.idea.fond = e.target.value; saveIdea(); });
+  $("#goIdea").addEventListener("click", launchIdea);
 
   document.ondragover = (e) => { e.preventDefault(); const z = $(".drop"); if (z) z.classList.add("over"); };
   document.ondragleave = (e) => { if (!e.relatedTarget) { const z = $(".drop"); if (z) z.classList.remove("over"); } };
@@ -275,6 +376,45 @@ function renderCreate() {
     if (S.route && S.route !== "creer") location.hash = "#creer"; else { renderFileZone(); recap(); }
   };
   recap();
+}
+
+/* Le téléphone de l'accueil montre ton dernier clip (ou une démo animée) */
+function drawPhone() {
+  const el = $("#phoneDemo");
+  if (!el) return;
+  const j = (S.jobs || []).find((x) => x.miniature && x.nb_clips > 0);
+  const n = j ? parseInt(j.miniature.slice(5, 7), 10) : 0;
+  const key = j ? `${j.id}-${n}` : "demo";
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  const media = j
+    ? `<video muted loop playsinline autoplay preload="metadata" poster="${URLS.thumb(j.id, n)}" src="${URLS.video(j.id, n, 1)}"></video>`
+    : `<div class="demo-clip"><span class="emo">🤯</span><span class="cap">Personne ne <b>te dit</b> ça</span></div>`;
+  el.innerHTML = `<div class="screen"><span class="notch"></span>${media}
+    <div class="ui"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.3C1.2 8.5 3.3 5 6.8 5c2 0 3.4 1.1 5.2 3 1.8-1.9 3.2-3 5.2-3 3.5 0 5.6 3.5 4.3 6.7C19.5 16.4 12 21 12 21z"/></svg>344K
+    <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>5 622
+    <svg viewBox="0 0 24 24"><path d="M14 4l7 7-7 7v-4c-5 0-8 1.5-10 5 0-6 3-10 10-11z"/></svg>Partager</div>
+    <div class="handle">@toncompte · ${j ? esc(j.titre).slice(0, 40) : "Ton prochain clip viral"}</div></div>`;
+  const v = $("video", el);
+  if (v) v.play().catch(() => {});
+}
+
+async function launchIdea() {
+  const txt = $("#ideaText").value.trim();
+  if (txt.length < 8) { toast("Décris ton idée ou colle ton texte.", "err"); $("#ideaText").focus(); return; }
+  const btn = $("#goIdea");
+  btn.disabled = true;
+  try {
+    const r = await api("POST", "/api/idees", { texte: txt, voix: S.idea.voix, duree: S.idea.duree, fond: S.idea.fond, options: S.opts });
+    store.del("sessionStorage", "cf_idea_text");
+    toast("Kairos crée ta vidéo", "ok");
+    location.hash = `#projet-${r.projet.id}`;
+    pollJobs();
+  } catch (e) {
+    toast(e.message, "err");
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
+  }
 }
 
 /* Dès qu'un lien est collé : vignette, titre et durée de la vidéo */
@@ -573,6 +713,7 @@ async function pollJobs() {
     $$("[data-count]").forEach((b) => { b.textContent = S.jobs.length || ""; });
     drawRecent();
     if (S.route === "projets") drawJobs();
+    if (!S.route || S.route === "creer") drawPhone();
     S.timers.jobs = setTimeout(pollJobs, active ? 2000 : 6000);
   } catch {
     S.timers.jobs = setTimeout(pollJobs, 5000);
@@ -597,7 +738,7 @@ function jobThumb(j) {
 }
 
 function jobStatus(j) {
-  if (j.etat === "en_cours") return `<div class="pstatus"><span class="status"><span class="dot en_cours"></span>${esc(STEP_SHORT[j.etape] || "Préparation")} <span class="mono faint">${Math.round(j.progression * 100)}%</span></span><div class="bar"><i style="width:${(j.progression * 100).toFixed(1)}%"></i></div></div>`;
+  if (j.etat === "en_cours") return `<div class="pstatus"><span class="status"><span class="dot en_cours"></span>${esc((j.type === "idee" ? { telechargement: "Script", transcription: "Voix off", analyse: "Fond", rendu: "Montage" } : STEP_SHORT)[j.etape] || "Préparation")} <span class="mono faint">${Math.round(j.progression * 100)}%</span></span><div class="bar"><i style="width:${(j.progression * 100).toFixed(1)}%"></i></div></div>`;
   if (j.etat === "attente") return `<span class="status"><span class="dot attente"></span>${j.position ? `En file · n°${j.position}` : "En file d'attente"}</span>`;
   if (j.etat === "erreur") return `<div class="pstatus"><span class="status"><span class="dot erreur"></span>Échec</span><span class="err-text">${esc(j.erreur).slice(0, 90)}</span></div>`;
   return `<span class="status"><span class="dot ${j.etat}"></span>${STATE_NAMES[j.etat] || j.etat}</span>`;
@@ -619,7 +760,7 @@ function drawJobs() {
     <div class="panel hide-sm"><table class="table">
       <thead><tr><th>Vidéo</th><th>État</th><th style="text-align:right">Durée</th><th style="text-align:right">Clips</th><th style="text-align:right">Meilleur</th><th style="text-align:right">Créé</th></tr></thead>
       <tbody>${S.jobs.map((j) => `<tr data-id="${j.id}" tabindex="0">
-        <td><div class="ptitle"><div class="pthumb" ${jobThumb(j)}>${j.miniature ? "" : icon("film")}</div><div style="min-width:0"><div class="t">${esc(j.titre)}</div><div class="s">${esc(host(j.source) || "fichier")}</div></div></div></td>
+        <td><div class="ptitle"><div class="pthumb" ${jobThumb(j)}>${j.miniature ? "" : icon("film")}</div><div style="min-width:0"><div class="t">${esc(j.titre)}</div><div class="s">${j.type === "idee" ? "idée → vidéo" : esc(host(j.source) || "fichier")}</div></div></div></td>
         <td>${jobStatus(j)}</td>
         <td class="num">${j.duree ? tc(j.duree) : "–"}</td>
         <td class="num">${j.nb_clips_total ? `${j.nb_clips}/${j.nb_clips_total}` : "–"}</td>
@@ -628,7 +769,7 @@ function drawJobs() {
     <div class="cards hide-lg">${S.jobs.map((j) => `<a class="pcard" href="#projet-${j.id}">
         <div class="pthumb" ${jobThumb(j)}>${j.miniature ? "" : icon("film")}</div>
         <div class="body"><div class="ptitle"><span class="t">${esc(j.titre)}</span></div>
-          <div class="meta" style="margin:0">${esc(host(j.source) || "fichier")}${j.duree ? ` · ${tc(j.duree)}` : ""}${j.nb_clips_total ? ` · ${j.nb_clips} clips` : ""}</div>
+          <div class="meta" style="margin:0">${j.type === "idee" ? "idée → vidéo" : esc(host(j.source) || "fichier")}${j.duree ? ` · ${tc(j.duree)}` : ""}${j.nb_clips_total ? ` · ${j.nb_clips} clips` : ""}</div>
           ${jobStatus(j)}</div></a>`).join("")}</div>`;
   $$("tr[data-id]", list).forEach((tr) => {
     const go = () => { location.hash = `#projet-${tr.dataset.id}`; };
@@ -678,7 +819,7 @@ function drawJob(job) {
   const ready = job.clips.filter((c) => c.etat === "pret").length;
   const src = job.source.url
     ? `<a href="${esc(job.source.url)}" target="_blank" rel="noopener">${esc(host(job.source.url) || "lien")} ${icon("external")}</a>`
-    : `<span>Fichier importé</span>`;
+    : `<span>${isIdea(job) ? "Vidéo depuis une idée" : "Fichier importé"}</span>`;
   const menuBtn = `<div class="menu-wrap"><button class="btn btn-icon" type="button" data-act="menu" aria-label="Plus d'actions" aria-expanded="false">${icon("more")}</button></div>`;
   // barre d'actions sous le pouce (téléphone)
   const bits = [];
@@ -686,7 +827,7 @@ function drawJob(job) {
   if (videoOnly) {
     bits.push(`<a class="btn btn-primary" href="${URLS.sourceDownload(job.id)}" download>${icon("download")}Enregistrer la vidéo</a>`);
     bits.push(`<button class="btn" type="button" data-act="makeclips">${icon("wand")}Faire les clips</button>`);
-  } else if (job.clips.some((c) => c.etat === "pret")) bits.push(`<button class="btn btn-primary" type="button" data-act="watch">${icon("play")}Regarder les clips</button>`);
+  } else if (job.clips.some((c) => c.etat === "pret")) bits.push(`<button class="btn btn-primary" type="button" data-act="watch">${icon("play")}${isIdea(job) ? "Regarder la vidéo" : "Regarder les clips"}</button>`);
   else if (job.etat === "erreur" || job.etat === "annule") bits.push(`<button class="btn btn-primary" type="button" data-act="retry">${icon("refresh")}Réessayer</button>`);
   if (ready && !active) bits.push(`<a class="btn" href="${URLS.zip(job.id)}">${icon("download")}Tout (.zip)</a>`);
   if (active) bits.push(`<button class="btn" type="button" data-act="cancel">${icon("x")}Annuler</button>`);
@@ -710,11 +851,11 @@ function drawJob(job) {
     </div>
     <div class="stack">
       ${videoOnly ? `<div class="notice">${icon("check")}<div><b>Vidéo téléchargée.</b> Appuie sur « Enregistrer la vidéo » pour la mettre dans ta galerie${isPhone() ? " (iPhone : ensuite Partager → Enregistrer la vidéo)" : ""}, ou sur « Faire les clips » pour que Kairos la découpe.</div></div>` : ""}
-      ${sourcePanel(job)}
+      ${isIdea(job) ? "" : sourcePanel(job)}
       ${active ? queuePanel(job) : ""}
       ${job.etat === "erreur" ? `<div class="notice err">${icon("alert")}<div><b>Le projet a échoué.</b> ${esc(job.erreur)}</div></div>` : ""}
       ${(job.notes || []).map((n) => `<div class="notice">${icon("info")}<div>${esc(n)}</div></div>`).join("")}
-      ${job.clips.length ? `<div class="row" style="margin-top:6px"><h2 class="grow">Clips</h2><span class="label">Classés par score viral</span></div>
+      ${job.clips.length ? `<div class="row" style="margin-top:6px"><h2 class="grow">${isIdea(job) ? "Ta vidéo" : "Clips"}</h2><span class="label">${isIdea(job) ? "Format 9:16" : "Classés par score viral"}</span></div>
         <div class="clips">${job.clips.map((c, i) => clipCard(job, c, i)).join("")}</div>` : ""}
     </div>
     ${bits.length ? `<div class="jobbar">${bits.join("")}</div>` : ""}`;
@@ -748,9 +889,10 @@ function hoverPlay(el, on) {
 }
 
 function queuePanel(job) {
-  const cur = STEPS.findIndex(([k]) => k === job.etape);
+  const steps = isIdea(job) ? IDEA_STEPS : STEPS;
+  const cur = steps.findIndex(([k]) => k === job.etape);
   const waiting = job.etat === "attente";
-  const rows = STEPS.map(([k, label], i) => {
+  const rows = steps.map(([k, label], i) => {
     const state = waiting ? "" : i < cur ? "done" : i === cur ? "now" : "";
     const detail = state === "done" ? "terminé" : state === "now" ? esc(job.message) : "";
     return `<div class="qstep ${state}"><span class="ic">${state === "done" ? icon("check") : ""}</span><span class="name">${label}</span><span class="detail">${detail}</span></div>`;
@@ -854,7 +996,7 @@ function clipCard(job, c, i) {
       <div class="frame" ${bg}><span class="rank">#${i + 1}</span><span class="tc">${tc(c.duree)}</span>${busy}</div>
     </button>
     <div class="info">
-      <div class="cmeta"><span class="score ${scoreCls(c.score)}">${c.score}</span><span>${tc(c.debut + off)}–${tc(c.fin + off)}</span></div>
+      <div class="cmeta">${scoreHtml(c)}<span>${c.score == null ? tc(c.duree) : `${tc(c.debut + off)}–${tc(c.fin + off)}`}</span></div>
       <div class="ctitle">${esc(c.titre)}</div>
     </div>
     ${ready ? `<div class="quick"><a class="btn" href="${URLS.download(job.id, c.n, c.version)}" download aria-label="Télécharger le clip ${i + 1}">${icon("download")}Vidéo</a><button class="btn" type="button" data-copy-clip="${c.n}" aria-label="Copier la description et les hashtags du clip ${i + 1}">${icon("copy")}Texte</button></div>` : ""}
@@ -901,7 +1043,7 @@ function toggleMenu(btn) {
   const m = document.createElement("div");
   m.className = "menu"; m.setAttribute("role", "menu");
   m.innerHTML = [
-    job.source_dispo && job.clips.length && !isActive(job) ? `<button type="button" data-m="regen" role="menuitem">${icon("wand")}Refaire la sélection</button>` : "",
+    job.source_dispo && job.clips.length && !isActive(job) && !isIdea(job) ? `<button type="button" data-m="regen" role="menuitem">${icon("wand")}Refaire la sélection</button>` : "",
     S.info.sur_pc ? `<button type="button" data-m="folder" role="menuitem">${icon("folder")}Ouvrir le dossier</button>` : "",
     job.source_dispo && job.etat === "termine" ? `<button type="button" data-m="free" role="menuitem">${icon("broom")}Libérer de l'espace</button>` : "",
     `<hr><button type="button" data-m="delete" class="danger" role="menuitem">${icon("trash")}Supprimer le projet</button>`,
@@ -960,8 +1102,8 @@ function drawClipSheet() {
     </div>`}
     <div class="stack" style="align-content:start">
       <div class="ins-head">
-        <span class="big ${""}">${c.score}</span>
-        <div style="display:grid;gap:2px"><span class="score ${scoreCls(c.score)}">Score viral</span><span class="of">${tc(c.debut + off)} → ${tc(c.fin + off)} · ${tc(c.duree)}${c.ia ? " · IA" : ""}</span></div>
+        <span class="big">${c.score == null ? "IA" : c.score}</span>
+        <div style="display:grid;gap:2px">${c.score == null ? `<span class="score ai">Vidéo depuis une idée</span><span class="of">${tc(c.duree)} · 1080 × 1920</span>` : `<span class="score ${scoreCls(c.score)}">Score viral</span><span class="of">${tc(c.debut + off)} → ${tc(c.fin + off)} · ${tc(c.duree)}${c.ia ? " · IA" : ""}</span>`}</div>
       </div>
       <div class="tabs" role="tablist">
         ${[["publier", "Publication"], ["modifier", "Montage"], ["score", "Analyse"]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("")}
@@ -1038,6 +1180,10 @@ function drawTab() {
     loadWords();
   } else {
     const total = job.duree_analyse || job.duree || c.fin;
+    if (c.score == null) {
+      body.innerHTML = `<div class="notice">${icon("info")}<div>Vidéo créée depuis une idée : pas de score viral. Le score sert à classer les meilleurs moments d'une longue vidéo.</div></div>`;
+      return;
+    }
     body.innerHTML = `<div class="stack">
       <div class="breakdown">${Object.entries(c.details || {}).map(([k, v]) => `<div class="bd"><span>${(PARTS[k] || [k])[0]}</span><div class="bar ink"><i style="width:${v}%"></i></div><b>${v}</b><small>${(PARTS[k] || ["", ""])[1]}</small></div>`).join("")}</div>
       <div class="field"><span class="label">Position dans la vidéo source</span>
@@ -1164,7 +1310,7 @@ function reelHtml(job, c, i) {
   return `<section class="reel" data-n="${c.n}" data-i="${i}">
     ${media}<div class="shade"></div>
     <div class="reel-info">
-      <div class="top"><span class="chip ${scoreCls(c.score)}">${c.score}</span><span>#${i + 1}</span><span>${tc(c.duree)}</span></div>
+      <div class="top"><span class="chip ${c.score == null ? "" : scoreCls(c.score)}">${c.score == null ? "Vidéo IA" : c.score}</span><span>#${i + 1}</span><span>${tc(c.duree)}</span></div>
       <div class="title">${esc(c.titre)}</div>
       <div class="tags">${esc((c.hashtags || []).join(" "))}</div>
     </div>
@@ -1265,7 +1411,7 @@ async function renderSettings() {
   let s;
   try { s = await api("GET", "/api/reglages"); } catch (e) { $("#setView").innerHTML = `<div class="panel empty">${esc(e.message)}</div>`; return; }
   const hw = S.info.materiel || {};
-  const theme = store.get("localStorage", "cf_theme") || "auto";
+  const theme = store.get("localStorage", "cf_theme") || "dark";
   $("#setView").innerHTML = `<div class="settings">
     <section class="panel">
       <div class="panel-head"><h2 class="grow">Intelligence artificielle</h2>${s.gemini_configuree ? `<span class="pill"><span class="dot termine"></span>Gemini actif</span>` : `<span class="pill">Mode local</span>`}</div>
@@ -1273,6 +1419,7 @@ async function renderSettings() {
         <div class="stack">
           <input class="input mono" id="gKey" type="password" autocomplete="off" placeholder="${s.gemini_configuree ? `Clé enregistrée (…${esc(s.gemini_fin)})` : "Colle ta clé"}">
           <input class="input mono" id="gModel" value="${esc(s.gemini_model)}" placeholder="Modèle : automatique" autocapitalize="off">
+          <input class="input mono" id="pxKey" type="password" autocomplete="off" placeholder="${s.pexels_configuree ? "Clé Pexels enregistrée" : "Clé Pexels (optionnelle) : vidéos d'illustration gratuites"}">
           <div class="row"><button class="btn btn-primary" id="gSave" type="button">Enregistrer</button><button class="btn" id="gTest" type="button">Tester</button>${s.gemini_configuree ? `<button class="btn btn-ghost btn-danger" id="gDel" type="button">Retirer la clé</button>` : ""}</div>
         </div></div>
     </section>
@@ -1307,6 +1454,8 @@ async function renderSettings() {
     const key = $("#gKey").value.trim();
     const body = { gemini_model: $("#gModel").value.trim() };
     if (key) body.gemini_key = key;
+    const px = $("#pxKey").value.trim();
+    if (px) body.pexels_key = px;
     try { await api("POST", "/api/reglages", body); toast("Réglages enregistrés", "ok"); S.info = await api("GET", "/api/info"); renderSettings(); } catch (e) { toast(e.message, "err"); }
   });
   $("#gTest").addEventListener("click", async (ev) => {
@@ -1320,7 +1469,7 @@ async function renderSettings() {
   $("#theme").addEventListener("click", (e) => {
     const b = e.target.closest("[data-v]"); if (!b) return;
     $$("#theme [data-v]").forEach((x) => x.classList.toggle("on", x === b));
-    if (b.dataset.v === "auto") store.del("localStorage", "cf_theme"); else store.set("localStorage", "cf_theme", b.dataset.v);
+    store.set("localStorage", "cf_theme", b.dataset.v);
     applyTheme(b.dataset.v);
   });
   const qb = $("#qrBtn");

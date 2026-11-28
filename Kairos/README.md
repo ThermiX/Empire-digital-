@@ -55,6 +55,15 @@ Le lien du QR code contient une clé secrète : personne d'autre sur le Wi-Fi ne
 4. Choisis le **style des sous-titres** (7 styles : Impact, Surligné, Karaoké, Comic, Néon, Minimal, Boîte), la couleur, la taille, la position, les emojis…
 5. Clique sur **Lancer**. Tu peux fermer la page : le travail continue sur le PC.
 
+### Vidéo depuis une idée (nouveau)
+Sur l'accueil, choisis **« Vidéo d'une idée »** :
+- écris une idée courte (« 3 erreurs d'argent à éviter à 20 ans ») : Kairos écrit le script avec Gemini (clé gratuite dans Réglages) ;
+- ou colle directement ton texte de voix off (40 mots ou plus) : aucune clé nécessaire.
+
+Kairos crée alors une vidéo 9:16 complète : voix off (4 voix françaises gratuites de Microsoft, ou les voix de Windows sans Internet),
+fond animé avec un emoji par scène ou vidéos d'illustration libres de droits (clé Pexels gratuite dans Réglages),
+sous-titres mot par mot, accroche, zooms, sons, ta musique et ton logo, titre, description, hashtags et couverture.
+
 ### Montage automatique (réglable dans « Montage et effets »)
 - **Coupe des blancs et des « euh »** : les silences et les hésitations disparaissent, le rythme devient nerveux.
 - **Zooms dynamiques** : zoom sur les mots forts et à chaque coupe, comme les clips pros sur TikTok.

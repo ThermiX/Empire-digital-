@@ -60,6 +60,7 @@ DEFAULT_SETTINGS: dict = {
     "gemini_key": "",
     "gemini_model": "",
     "cookies_navigateur": "",  # "" | firefox | edge | chrome | brave | opera
+    "pexels_key": "",          # optionnel : vidéos d'illustration gratuites (pexels.com/api)
     "options": dict(DEFAULT_OPTIONS),
     "token": "",
 }

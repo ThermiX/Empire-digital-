@@ -58,6 +58,14 @@ def process(jm, jid: str, cancel: threading.Event, regenerate: bool = False) -> 
     jm.update(jid, force=True, etat="en_cours", erreur="", message="Démarrage…", options=opts, notes=[])
     t0 = time.time()
     try:
+        if job["source"].get("type") == "idee":  # vidéo depuis une idée
+            from . import idee
+
+            idee.process(jm, jid, job, d, opts, rep, cancel)
+            took = time.time() - t0
+            jm.update(jid, force=True, etat="termine", etape="", progression=1.0, termine_le=_now(),
+                      message=f"Vidéo prête en {media.fmt_time(took)}")
+            return
         # 1. Source ----------------------------------------------------------------------------
         src, offset, end_limit = _source(jm, jid, job, d, opts, rep, cancel)
         info = media.probe(src)

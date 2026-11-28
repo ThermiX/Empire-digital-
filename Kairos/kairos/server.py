@@ -195,6 +195,7 @@ def get_settings():
     s = config.load_settings()
     key = s.get("gemini_key", "")
     return {"gemini_configuree": bool(key), "gemini_fin": key[-4:] if key else "",
+            "pexels_configuree": bool(s.get("pexels_key")),
             "gemini_model": s.get("gemini_model", ""), "cookies_navigateur": s.get("cookies_navigateur", ""),
             "options": s["options"]}
 
@@ -207,6 +208,8 @@ async def set_settings(request: Request):
         patch["gemini_key"] = str(body["gemini_key"] or "").strip()
     if "gemini_model" in body:
         patch["gemini_model"] = str(body["gemini_model"] or "").strip()
+    if "pexels_key" in body:
+        patch["pexels_key"] = str(body["pexels_key"] or "").strip()
     if "cookies_navigateur" in body:
         b = str(body["cookies_navigateur"] or "").strip().lower()
         patch["cookies_navigateur"] = b if b in ("", "firefox", "edge", "chrome", "brave", "opera", "vivaldi") else ""
@@ -268,6 +271,27 @@ async def create_jobs(request: Request):
         raise HTTPException(400, "Colle au moins un lien de vidéo.")
     config.save_settings({"options": {**options, "seulement_video": False}})
     return {"projets": created, "refuses": refused}
+
+
+@app.post("/api/idees")
+async def create_idea(request: Request):
+    """Vidéo depuis une idée ou un texte : voix off + fond + sous-titres."""
+    body = await request.json()
+    texte = str(body.get("texte") or "").strip()
+    if len(texte) < 8:
+        raise HTTPException(400, "Décris ton idée ou colle ton texte.")
+    if len(texte) > 6000:
+        raise HTTPException(400, "Texte trop long : garde-le sous 6 000 caractères (environ 4 minutes de voix).")
+    voix = str(body.get("voix") or "henri")
+    voix = voix if voix in ("henri", "denise", "remy", "vivienne") else "henri"
+    try:
+        duree = max(15, min(90, int(body.get("duree") or 45)))
+    except (TypeError, ValueError):
+        duree = 45
+    fond = "stock" if body.get("fond") == "stock" else "degrade"
+    options = config.clean_options(body.get("options"))
+    job = manager().create_idea(texte, {"voix": voix, "duree_visee": duree, "fond": fond}, options)
+    return {"projet": job}
 
 
 ALLOWED_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".flv", ".ts", ".mpg", ".mpeg", ".wmv", ".3gp",
