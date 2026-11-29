@@ -1,9 +1,10 @@
 # Empire-digital-
 
-## Clipo
+## Opus
 
-Outil de clipping gratuit et local pour PC Windows : tu lui donnes une vidéo longue, il propose les
-10 meilleurs moments et exporte des clips verticaux 9:16 sous-titrés pour TikTok et YouTube Shorts.
+Logiciel de clipping gratuit qui tourne sur ton PC Windows : tu lui donnes une vidéo longue (fichier ou lien
+YouTube), il trouve les meilleurs moments et la coupe en clips verticaux 9:16 sous-titrés pour TikTok et
+YouTube Shorts.
 
-Tout est dans le dossier [`Clipo`](Clipo/) : lis [`Clipo/README.md`](Clipo/README.md), puis double-clique
-sur `Clipo/installer.bat`.
+Tout est dans le dossier [`Opus`](Opus/) : lis [`Opus/README.md`](Opus/README.md), puis double-clique sur
+`Opus/installer.bat`.

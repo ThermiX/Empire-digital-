@@ -1,0 +1,11 @@
+Modèles de détection de visage utilisés par Opus (fournis pour marcher hors ligne)
+
+- face_detection_yunet_2023mar.onnx : détecteur de visages YuNet (OpenCV Zoo, licence MIT)
+  https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+- face_landmarker.task : MediaPipe Face Landmarker (Google, licence Apache 2.0), sert à voir quelle bouche bouge
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
+- blaze_face_short_range.tflite : MediaPipe Face Detector (Google, licence Apache 2.0), détecteur de secours
+  https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite
+
+Le dossier « whisper » est créé au premier lancement : il contient les modèles de transcription
+téléchargés automatiquement (faster-whisper).

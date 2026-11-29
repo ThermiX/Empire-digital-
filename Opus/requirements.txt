@@ -1,0 +1,12 @@
+# Dépendances de Opus (installées automatiquement par installer.bat)
+fastapi>=0.110
+uvicorn>=0.27
+faster-whisper>=1.1        # transcription mot par mot
+imageio-ffmpeg>=0.5        # FFmpeg de secours si aucun FFmpeg n'est trouvé
+yt-dlp[default,curl-cffi]  # liens YouTube, TikTok, Twitch…
+deno>=2.0                  # demandé par yt-dlp pour YouTube
+segno>=1.5                 # QR code pour le téléphone
+opencv-python>=4.8         # détection des visages (YuNet)
+numpy
+Pillow>=10.1
+# mediapipe est installé à part par installer.bat (mouvement des lèvres : qui parle)

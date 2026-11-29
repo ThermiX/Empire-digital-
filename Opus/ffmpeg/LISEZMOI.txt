@@ -1,0 +1,7 @@
+FFmpeg (facultatif)
+
+Opus installe deja un FFmpeg tout seul. Si Opus affiche "FFmpeg est introuvable" :
+1. Telecharge "ffmpeg-release-essentials.zip" sur https://www.gyan.dev/ffmpeg/builds/
+2. Ouvre le zip, va dans le dossier "bin"
+3. Copie ffmpeg.exe ici, dans ce dossier "ffmpeg"
+4. Relance Opus
