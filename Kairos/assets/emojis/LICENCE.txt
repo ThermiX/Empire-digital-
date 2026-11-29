@@ -1,7 +1,0 @@
-Images d'emojis : Twemoji
-Copyright 2019 Twitter, Inc and other contributors
-Copyright 2024 jdecked and other contributors
-https://github.com/jdecked/twemoji
-
-Graphismes sous licence CC-BY 4.0 : https://creativecommons.org/licenses/by/4.0/
-Les fichiers SVG d'origine ont été convertis en PNG (sans autre modification).

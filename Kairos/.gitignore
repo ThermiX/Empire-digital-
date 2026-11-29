@@ -1,7 +1,0 @@
-.venv/
-data/
-bin/
-models/whisper/
-__pycache__/
-*.pyc
-*.tmp

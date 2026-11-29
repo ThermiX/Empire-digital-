@@ -1,0 +1,18 @@
+.venv/
+data/
+bin/
+tmp/
+logs/
+sorties/
+models/whisper/
+settings.json
+__pycache__/
+*.pyc
+*.tmp
+# tes fichiers à toi (seul le mode d'emploi du dossier est partagé)
+gameplay/*
+!gameplay/LISEZMOI.txt
+musique/*
+!musique/LISEZMOI.txt
+ffmpeg/*
+!ffmpeg/LISEZMOI.txt

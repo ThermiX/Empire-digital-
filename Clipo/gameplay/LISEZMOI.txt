@@ -1,0 +1,3 @@
+Mets ici tes videos de gameplay (MP4, MOV, MKV, WEBM).
+Clipo en prend un extrait au hasard pour le bas du split-screen, sans le son.
+Si la video est trop courte, elle tourne en boucle.
