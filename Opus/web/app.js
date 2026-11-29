@@ -61,7 +61,8 @@ async function route() {
   const m = h.match(/^#projet-(.+)$/);
   S.jid = m ? m[1] : null;
   if (!m) { S.job = null; S.n = null; }
-  S.flowKey = S.centerKey = S.rightKey = S.clipsKey = S.topKey = "";
+  S.flowKey = S.centerKey = S.rightKey = S.clipsKey = "";
+  S.topKey = null;
   await refresh();
   if (!m && h === "#importer") setTimeout(() => { const el = $("#importer"); if (el) el.scrollIntoView({ behavior: "smooth" }); }, 50);
 }
@@ -434,7 +435,7 @@ function renderTop() {
     if (S.info.sur_pc) html += `<button class="btn" id="openOut" type="button">${icon("folder")}Ouvrir le dossier</button>`;
   }
   if (html === S.topKey) return;
-  S.topKey = html;
+  S.topKey = html;  // (null au changement de vidéo : la barre est toujours redessinée)
   $("#topRight").innerHTML = html;
   const ce = $("#cancelExport"); if (ce) ce.onclick = () => api("POST", `/api/projets/${S.jid}/export/annuler`).then(() => toast("Découpe arrêtée.")).catch((err) => toast(err.message, "err"));
   const oo = $("#openOut"); if (oo) oo.onclick = () => api("POST", `/api/projets/${S.jid}/export/dossier`).catch((err) => toast(err.message, "err"));
