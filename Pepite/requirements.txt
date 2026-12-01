@@ -6,6 +6,8 @@ imageio-ffmpeg>=0.5        # FFmpeg de secours si aucun FFmpeg n'est trouvé
 yt-dlp[default,curl-cffi]  # liens YouTube, TikTok, Twitch…
 deno>=2.0                  # demandé par yt-dlp pour YouTube
 segno>=1.5                 # QR code pour le téléphone
+edge-tts>=7.0              # voix off gratuites (vidéo d'une idée)
+pyttsx3>=2.90 ; sys_platform == "win32"   # voix de Windows si Internet manque
 opencv-python>=4.8         # détection des visages (YuNet)
 numpy
 Pillow>=10.1

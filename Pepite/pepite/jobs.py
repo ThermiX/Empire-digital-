@@ -118,6 +118,19 @@ class JobManager:
         job = self._new("", url, credit, analyse, source={"type": "lien", "url": url, "chemin": "", "nom": url})
         return self.snapshot(job["id"])
 
+    def create_idea(self, texte: str, params: dict, credit: str, options: dict) -> dict:
+        """Vidéo d'une idée : pas de page de réglages, les pastilles ont déjà tout choisi."""
+        words = texte.split()
+        name = " ".join(words[:9]) + ("…" if len(words) > 9 else "")
+        job = self._new("", name or "Vidéo d'une idée", credit, config.clean_analyse({}),
+                        source={"type": "idee", "texte": texte, "nom": name or "Vidéo d'une idée", "chemin": "",
+                                **params})
+        with self.lock:
+            job["options"] = options
+            job["valide"] = True
+        self.save(job)
+        return self.snapshot(job["id"])
+
     def validate(self, jid: str, options: dict, analyse: dict, credit: str) -> bool:
         """L'utilisateur a choisi ses réglages : la découpe peut se faire."""
         job = self.jobs.get(jid)

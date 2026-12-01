@@ -31,6 +31,22 @@ le QR code.
 Les clips sont aussi rangés sur le PC dans `sorties\nom de la vidéo\`, avec un `.txt` (description,
 5 hashtags, crédit) et un `.srt` par clip.
 
+## Vidéo d'une idée
+
+Sur l'accueil, onglet **Vidéo d'une idée** :
+
+1. Écris ton idée, ou colle le texte complet de ta voix off (40 mots ou plus).
+2. Choisis la voix (Henri, Denise, Rémy ou Vivienne), la durée, le fond et le style des sous-titres.
+3. Clique sur **Générer la vidéo** : Pépite fait la voix off, un fond animé par phrase avec un mouvement de caméra
+   et une transition à chaque changement, les sous-titres, le titre d'accroche et la musique.
+
+- Les voix Microsoft sont gratuites mais demandent Internet. Sans Internet, Pépite prend une voix de Windows.
+- Pour qu'une **simple idée** suffise, ajoute ta clé **Gemini** gratuite (bouton « Clé Gemini ») : Gemini écrit
+  le texte pour toi.
+- Pour illustrer chaque phrase avec de **vraies vidéos** libres de droits, ajoute ta clé **Pexels** gratuite
+  (bouton « Clé Pexels ») et choisis le fond « Vidéos d'illustration ».
+- Les clés restent sur ton PC, dans `settings.json`.
+
 | Raccourci (page des clips) | Action |
 |---|---|
 | Espace | lecture / pause |

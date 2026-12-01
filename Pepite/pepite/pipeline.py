@@ -80,6 +80,11 @@ def analyse(jm, jid: str, cancel: threading.Event) -> None:
     jm.update(jid, force=True, etat="en_cours", erreur="", message="Préparation…", analyse=params, notes=[])
     t0 = time.time()
     try:
+        if job["source"].get("type") == "idee":  # vidéo d'une idée : texte, voix off, fond, montage
+            from . import idee
+
+            idee.process(jm, jid, job, d, rep, cancel)
+            return
         src = job["source"].get("chemin")
         if job["source"].get("type") == "lien" and (not src or not Path(src).exists()):
             src = _download(jm, jid, job, d, rep, cancel)
@@ -302,7 +307,7 @@ def preview(jm, jid: str, n: int, cancel: threading.Event) -> None:
 def safe_name(text: str, fallback: str = "video") -> str:
     """Nom de dossier ou de fichier valable sous Windows (accents et espaces gardés)."""
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", text or "")
-    text = " ".join(text.split()).strip(" .")
+    text = " ".join(text.split()).strip(" .…")
     return text[:60] or fallback
 
 

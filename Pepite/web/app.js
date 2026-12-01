@@ -189,15 +189,21 @@ function renderHome() {
             <a class="btn btn-primary btn-lg" href="#importer" id="goImport">${icon("upload")}Importer une vidéo</a>
             <a class="btn btn-lg" href="#importer" data-focus="link">${icon("link")}Coller un lien YouTube</a>
           </div>
+          <a class="idea-link" href="#importer" data-goto="idee">ou crée une vidéo à partir d'une idée ${icon("arrow-down")}</a>
           <ul class="proof"><li><b>10</b>clips par vidéo</li><li><b>5</b>styles de sous-titres</li><li><b>0 €</b>par mois</li></ul>
         </div>
         <div class="stage3" aria-hidden="true">${phonesHtml()}</div>
       </section>
 
       <div class="band" id="importer"><section class="section">
-        <div class="section-head"><span class="kicker">Étape 1</span><h2>Importe ta vidéo</h2>
-          <p>Un fichier de ton ${S.info.sur_pc ? "PC" : "téléphone"} ou un lien. Ensuite, tu choisis le format et les sous-titres pendant que Pépite écoute la vidéo.</p></div>
-        <div class="importer">
+        <div class="section-head"><span class="kicker">Étape 1</span><h2 id="importTitle">Importe ta vidéo</h2>
+          <p id="importLead">Un fichier de ton ${S.info.sur_pc ? "PC" : "téléphone"} ou un lien. Ensuite, tu choisis le format et les sous-titres pendant que Pépite écoute la vidéo.</p></div>
+        <div class="tabs2" role="tablist" aria-label="Type de création">
+          <button type="button" role="tab" data-tab="video" aria-selected="true" class="on">${icon("scissors")}Clips d'une vidéo</button>
+          <button type="button" role="tab" data-tab="idee" aria-selected="false">${icon("captions")}Vidéo d'une idée</button>
+        </div>
+        ${ideaHtml()}
+        <div class="importer" id="tabVideo">
           <div>
             <h3>Depuis ${S.info.sur_pc ? "ton PC" : "ton téléphone"}</h3>
             <div class="drop" id="dropBox" role="button" tabindex="0" aria-label="Choisir une vidéo">
@@ -282,7 +288,7 @@ function renderHome() {
     else if (p.etat === "annule") { meta = "Annulée"; pill = `<span class="pill">Annulée</span>`; }
     else {
       const cut = p.export && p.export.etat === "en_cours";
-      meta = `${tc(p.duree)} · ${p.nb_clips} clips`;
+      meta = `${tc(p.duree)} · ${p.nb_clips} clip${p.nb_clips > 1 ? "s" : ""}`;
       pill = cut ? `<span class="pill">${icon("loader", "spin")}Découpe ${Math.round((p.export.progression || 0) * 100)} %</span>` : `<span class="pill ok">${icon("check")}Prête</span>`;
     }
     const bar = isActive(p) ? `<div class="bar"><i style="width:${Math.round(p.progression * 100)}%"></i></div>` : "";
@@ -298,6 +304,122 @@ function renderHome() {
     $("#navVideos").classList.toggle("hidden", !html);
     $$("[data-rm]", box).forEach((b) => b.onclick = (e) => { e.preventDefault(); removeVideo(b.dataset.rm); });
   }
+}
+
+/* « Vidéo d'une idée » : tu écris une idée ou ton texte, Pépite fait la voix off, le fond, les sous-titres */
+const IDEA_FONDS = [["anime", "Fonds animés"], ["stock", "Vidéos d'illustration"]];
+function ideaHtml() {
+  const c = S.info.reglages.clip;
+  const st = (() => { try { return JSON.parse(store.get("pepite_idee") || "{}"); } catch { return {}; } })();
+  const voix = st.voix || "henri", duree = st.duree || 45, fond = st.fond || "anime";
+  const opt = (v, label, cur) => `<option value="${v}" ${String(cur) === String(v) ? "selected" : ""}>${label}</option>`;
+  return `<div class="ideabox hidden" id="tabIdee">
+    <div class="in">
+      <textarea id="ideaText" placeholder="Décris ton idée, par exemple : 3 erreurs d'argent à éviter à 20 ans.&#10;Ou colle directement le texte de ta voix off." aria-label="Ton idée ou ton texte">${esc(store.get("pepite_idee_texte") || "")}</textarea>
+      <div class="idea-meta"><span><b id="ideaCount">0</b> mot</span><span class="grow" id="ideaHint"></span>
+        <button type="button" class="keybtn" data-key="gemini"><span class="ok ${S.info.cles.gemini ? "on" : ""}"></span>Clé Gemini</button>
+        <button type="button" class="keybtn" data-key="pexels"><span class="ok ${S.info.cles.pexels ? "on" : ""}"></span>Clé Pexels</button></div>
+    </div>
+    <footer class="quick" role="group" aria-label="Réglages de la vidéo">
+      <label class="chip" title="Voix off">${icon("mic")}<select data-i="voix" aria-label="Voix off">${S.info.voix.map((v) => opt(v.id, `Voix : ${v.nom} (${v.type})`, voix)).join("")}</select></label>
+      <label class="chip" title="Durée">${icon("clock")}<select data-i="duree" aria-label="Durée">${[30, 45, 60].map((d) => opt(d, `Environ ${d} s`, duree)).join("")}</select></label>
+      <label class="chip" title="Fond">${icon("film")}<select data-i="fond" aria-label="Fond">${IDEA_FONDS.map(([v, l]) => opt(v, l, fond)).join("")}</select></label>
+      <label class="chip" title="Style des sous-titres">${icon("captions")}<select data-q="style" aria-label="Style des sous-titres">${S.info.styles.map((s) => opt(s.id, `Sous-titres ${s.nom}`, c.style)).join("")}</select></label>
+    </footer>
+    <div class="idea-go"><button class="btn btn-primary btn-lg" id="ideaGo" type="button">${icon("scissors")}Générer la vidéo</button></div>
+  </div>`;
+}
+
+function ideaState() {
+  const get = (k) => { const el = document.querySelector(`[data-i="${k}"]`); return el ? el.value : ""; };
+  return { voix: get("voix"), duree: +get("duree") || 45, fond: get("fond") || "anime" };
+}
+
+function updateIdeaHint() {
+  const t = ($("#ideaText") || {}).value || "";
+  const n = t.trim() ? t.trim().split(/\s+/).length : 0;
+  $("#ideaCount").textContent = n;
+  $("#ideaCount").nextSibling.textContent = n > 1 ? " mots" : " mot";
+  let hint;
+  if (!n) hint = "Une idée courte (avec la clé Gemini) ou ton texte complet de 40 mots ou plus.";
+  else if (n < 40 && !S.info.cles.gemini) hint = "Texte court : écris au moins 40 mots, ou ajoute ta clé Gemini gratuite pour qu'une simple idée suffise.";
+  else if (n < 40) hint = "Gemini va écrire le texte de la voix off à partir de ton idée.";
+  else hint = `Ton texte sera lu tel quel, environ ${Math.round(n / 2.6)} secondes.`;
+  $("#ideaHint").textContent = hint;
+}
+
+function setTab(tab) {
+  $$("[data-tab]").forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+  $("#tabVideo").classList.toggle("hidden", tab !== "video");
+  $("#tabIdee").classList.toggle("hidden", tab !== "idee");
+  $("#importTitle").textContent = tab === "idee" ? "Crée une vidéo à partir d'une idée" : "Importe ta vidéo";
+  $("#importLead").textContent = tab === "idee"
+    ? "Écris ton idée ou colle ton texte : Pépite fait la voix off, le fond animé, les transitions, les sous-titres et la musique."
+    : `Un fichier de ton ${S.info.sur_pc ? "PC" : "téléphone"} ou un lien. Ensuite, tu choisis le format et les sous-titres pendant que Pépite écoute la vidéo.`;
+  store.set("pepite_onglet", tab);
+}
+
+function bindIdea() {
+  $$("[data-tab]").forEach((b) => b.onclick = () => setTab(b.dataset.tab));
+  $$("[data-goto=idee]").forEach((a) => a.addEventListener("click", () => { setTab("idee"); setTimeout(() => $("#ideaText").focus({ preventScroll: true }), 450); }));
+  if (store.get("pepite_onglet") === "idee") setTab("idee");
+  const ta = $("#ideaText");
+  ta.oninput = () => { store.set("pepite_idee_texte", ta.value); updateIdeaHint(); };
+  updateIdeaHint();
+  $$("[data-i]").forEach((el) => el.onchange = () => {
+    store.set("pepite_idee", JSON.stringify(ideaState()));
+    if (el.dataset.i === "fond" && el.value === "stock" && !S.info.cles.pexels) showKey("pexels");
+  });
+  $$("[data-key]").forEach((b) => b.onclick = () => showKey(b.dataset.key));
+  $("#ideaGo").onclick = async () => {
+    const btn = $("#ideaGo");
+    btn.disabled = true;
+    try {
+      const r = await api("POST", "/api/idees", { texte: ta.value, ...ideaState(), options: { style: S.info.reglages.clip.style }, credit: S.info.reglages.credit });
+      store.set("pepite_idee_texte", "");
+      ta.value = "";
+      location.hash = `#projet-${r.projet.id}`;
+    } catch (e) { toast(e.message, "err"); }
+    btn.disabled = false;
+  };
+}
+
+const KEYS = {
+  gemini: {
+    titre: "Clé Gemini gratuite", but: "Elle permet d'écrire le texte de la vidéo à partir d'une simple idée.",
+    etapes: [`Ouvre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> et connecte-toi avec ton compte Google.`,
+      "Clique sur « Create API key » (Créer une clé), puis copie la clé.", "Colle-la ici et clique sur Enregistrer. Elle reste sur ton PC."],
+  },
+  pexels: {
+    titre: "Clé Pexels gratuite", but: "Elle permet d'illustrer chaque phrase avec une vraie vidéo libre de droits.",
+    etapes: [`Ouvre <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> et crée un compte gratuit.`,
+      "Demande ta clé (« Your API Key »), puis copie-la.", "Colle-la ici et clique sur Enregistrer. Elle reste sur ton PC."],
+  },
+};
+function showKey(kind) {
+  const k = KEYS[kind], m = $("#modal");
+  m.innerHTML = `<div class="box left"><h2>${k.titre}</h2><p>${k.but}</p><ol>${k.etapes.map((e) => `<li>${e}</li>`).join("")}</ol>
+    <input type="password" id="keyIn" placeholder="${S.info.cles[kind] ? "Une clé est déjà enregistrée : colle une nouvelle clé pour la changer" : "Colle ta clé ici"}" autocomplete="off" aria-label="${k.titre}">
+    <div class="row-btns">${S.info.cles[kind] ? `<button class="btn btn-danger" type="button" id="keyDel">Retirer la clé</button>` : ""}
+      <button class="btn" type="button" id="keyClose">Fermer</button><button class="btn btn-primary" type="button" id="keySave">Enregistrer</button></div></div>`;
+  m.classList.remove("hidden");
+  const close = () => m.classList.add("hidden");
+  $("#keyClose").onclick = close;
+  m.onclick = (e) => { if (e.target === m) close(); };
+  const send = async (cle) => {
+    const b = $("#keySave"); b.disabled = true; b.textContent = cle ? "Vérification…" : "…";
+    try {
+      const r = await api("POST", `/api/cles/${kind}`, { cle });
+      S.info.cles[kind] = !!cle;
+      toast(r.message);
+      $$(`[data-key="${kind}"] .ok`).forEach((o) => o.classList.toggle("on", !!cle));
+      updateIdeaHint();
+      close();
+    } catch (e) { toast(e.message, "err"); b.disabled = false; b.textContent = "Enregistrer"; }
+  };
+  $("#keySave").onclick = () => { const v = $("#keyIn").value.trim(); if (!v) { toast("Colle d'abord ta clé.", "err"); return; } send(v); };
+  const del = $("#keyDel"); if (del) del.onclick = () => send("");
+  setTimeout(() => $("#keyIn").focus(), 50);
 }
 
 /* pastilles de réglages rapides (sous l'import) : format, durée, style des sous-titres */
@@ -333,6 +455,7 @@ function bindQuick() {
 
 function bindHome() {
   bindQuick();
+  bindIdea();
   $("#pickBtn").onclick = (e) => { e.stopPropagation(); addVideo(); };
   const box = $("#dropBox");
   box.onclick = () => addVideo();
@@ -458,6 +581,7 @@ function renderFlow() {
   const f = $("#vFlow");
   let key;
   if (j.etat === "erreur" || j.etat === "annule" || j.etat === "termine") key = `err-${j.id}-${j.etat}`;
+  else if (j.source.type === "idee") key = `cut-${j.id}`;
   else if (!received(j)) key = `wait-${j.id}`;
   else if (!j.valide) key = `form-${j.id}`;
   else key = `cut-${j.id}`;
@@ -477,7 +601,7 @@ function renderFlow() {
       f.innerHTML = flowTop(j.source.nom || j.titre) + statusHtml(j) + formHtml(j);
       bindForm(j);
     } else {
-      f.innerHTML = flowTop(j.source.nom || j.titre) + `<div class="wait"><div class="in">${LOGO}<h1>Pépite coupe ta vidéo</h1><p>Tu peux fermer cette page : le travail continue sur le PC.</p>
+      f.innerHTML = flowTop(j.source.nom || j.titre) + `<div class="wait"><div class="in">${LOGO}<h1>${j.source.type === "idee" ? "Pépite crée ta vidéo" : "Pépite coupe ta vidéo"}</h1><p>Tu peux fermer cette page : le travail continue sur le PC.</p>
         <div class="cut-steps" id="cutSteps"></div><div class="bar"><i id="wBar" style="width:0"></i></div><span class="pct" id="wPct"></span></div></div>`;
     }
     const cf = $("#cancelFlow");
@@ -493,8 +617,11 @@ function renderFlow() {
     const st = $("#statusLine"); if (st) st.textContent = statusText(j);
     const sb = $("#statusBar"); if (sb) sb.style.width = `${Math.round(transcriptFrac(j) * 100)}%`;
   } else if (key.startsWith("cut")) {
-    const steps = [["Transcription", j.etape === "transcription" || j.etape === "preparation"], ["Recherche des meilleurs moments", j.etape === "analyse" || j.etape === "reglages"], ["Découpe des clips", false]];
-    const doneIdx = j.etape === "analyse" ? 1 : (j.etape === "transcription" || j.etape === "preparation") ? 0 : 1;
+    const idea = j.source.type === "idee";
+    const steps = idea ? [["Écriture du texte"], ["Voix off"], ["Fond, animations et transitions"], ["Montage et sous-titres"]]
+      : [["Transcription"], ["Recherche des meilleurs moments"], ["Découpe des clips"]];
+    const doneIdx = idea ? ({ telechargement: 0, transcription: 1, analyse: 2 }[j.etape] ?? 0)
+      : j.etape === "analyse" ? 1 : (j.etape === "transcription" || j.etape === "preparation") ? 0 : 1;
     $("#cutSteps").innerHTML = steps.map(([t], i) => `<div class="${i < doneIdx ? "done" : i === doneIdx ? "now" : ""}"><span class="dot">${i < doneIdx ? icon("check") : i === doneIdx ? icon("loader", "spin") : ""}</span>${t}</div>`).join("");
     $("#wBar").style.width = `${Math.round(p * 100)}%`;
     $("#wPct").textContent = `${Math.round(p * 100)} % · ${j.message || ""}`;
@@ -690,7 +817,7 @@ function renderClips() {
     return `<div class="clip ${c.n === S.n ? "sel" : ""}" data-n="${c.n}" role="option" aria-selected="${c.n === S.n}" tabindex="-1" style="grid-template-columns:40px minmax(0,1fr)">
       <img src="/api/projets/${j.id}/fichier/${c.miniature}" alt="" loading="lazy">
       <div style="min-width:0">
-        <div class="top"><span class="name">${esc(c.nom)}</span><span class="score num" title="Score sur 100">${c.score}</span></div>
+        <div class="top"><span class="name">${esc(c.nom)}</span>${c.score != null ? `<span class="score num" title="Score sur 100">${c.score}</span>` : ""}</div>
         <div class="dur num">${tc(c.fin - c.debut)} · ${tc(c.debut)} → ${tc(c.fin)}</div>
         <div class="first">${esc(c.premiere_phrase)}</div>
         <div class="why">${esc((c.raisons || []).join(" · "))}</div>

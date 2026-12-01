@@ -71,6 +71,9 @@ DEFAULT_SETTINGS: dict = {
     "favori": None,              # « style favori » enregistré (réglages de sous-titres)
     "credit": "",                # dernier crédit créateur utilisé
     "cookies_navigateur": "",    # "" | firefox | edge | chrome : si YouTube demande une connexion
+    "gemini_key": "",            # facultatif : clé gratuite Google (une idée courte devient un texte)
+    "gemini_model": "",
+    "pexels_key": "",            # facultatif : clé gratuite Pexels (vidéos d'illustration)
     "token": "",                 # clé d'accès du téléphone (dans le QR code)
 }
 
@@ -123,6 +126,9 @@ def save_settings(patch: dict) -> dict:
                                  if isinstance(fav, dict) else None)
         if isinstance(patch.get("credit"), str):
             current["credit"] = clean_credit(patch["credit"])
+        for k in ("gemini_key", "gemini_model", "pexels_key"):
+            if isinstance(patch.get(k), str):
+                current[k] = patch[k].strip()[:200]
         if patch.get("cookies_navigateur") in ("", "firefox", "edge", "chrome", "brave", "opera"):
             current["cookies_navigateur"] = patch["cookies_navigateur"]
         _write(current)

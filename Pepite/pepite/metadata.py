@@ -282,6 +282,27 @@ def full_counts(words: list[dict]) -> Counter:
     return c
 
 
+TAIL_WORDS = {"sans", "de", "du", "des", "la", "le", "les", "l", "un", "une", "et", "ou", "à", "a", "au", "aux",
+              "pour", "par", "en", "dans", "sur", "avec", "que", "qui", "ce", "cette", "ces", "mon", "ma", "mes",
+              "ton", "ta", "tes", "son", "sa", "ses", "ne", "pas", "plus", "très", "of", "the", "to", "and", "a", "an"}
+
+
+def hook_title(inner: list[Sentence], best: Sentence) -> str:
+    """Titre d'accroche de 8 mots maximum qui reste une phrase entière quand c'est possible."""
+    strong = sorted(inner[:6], key=lambda s: s.hook + 0.6 * s.strength, reverse=True)
+    for s in strong:
+        n = len(s.text.split())
+        if 3 <= n <= 8 and s.hook + 0.6 * s.strength >= 0.6 * (best.hook + 0.6 * best.strength):
+            return clean_line(s.text).rstrip(".")
+    words = clean_line(best.text).split()[:8]
+    if "," in " ".join(words[3:]):  # coupe à une virgule si elle tombe dans les 8 mots
+        joined = " ".join(words)
+        words = joined[: joined.rfind(",")].split()
+    while len(words) > 3 and norm(words[-1].strip(",;:")).split("'")[-1] in TAIL_WORDS:
+        words.pop()
+    return " ".join(words).rstrip(",;:")
+
+
 def clip_meta(sentences: list[Sentence], s0: int, s1: int, clip_text: str, counts: Counter, total_words: int,
               lang_code: str, video_title: str = "") -> dict:
     """Pour Pépite : accroche (phrase la plus forte, 8 mots max), phrase de description, 5 hashtags."""
@@ -289,7 +310,7 @@ def clip_meta(sentences: list[Sentence], s0: int, s1: int, clip_text: str, count
     inner = sentences[s0:s1 + 1] if s0 >= 0 else []
     if inner:
         best = max(inner, key=lambda s: s.hook + 0.6 * s.strength)
-        accroche = shorten(best.text, 8, 56)
+        accroche = hook_title(inner, best)
         others = [s for s in inner if s is not best and 6 <= len(s.text.split()) <= 30]
         desc_src = max(others, key=lambda s: s.strength + 0.3 * s.hook) if others else best
         description = shorten(desc_src.text, 22, 150)

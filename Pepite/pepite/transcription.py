@@ -17,6 +17,18 @@ _model_lock = threading.Lock()
 _loaded: dict = {"key": None, "model": None}
 
 
+def local_model() -> str | None:
+    """Un modèle déjà téléchargé (pour ne jamais attendre un téléchargement au milieu d'un travail)."""
+    folder = config.WHISPER_MODELS
+    if not folder.exists():
+        return None
+    names = [p.name for p in folder.iterdir() if (p / "snapshots").exists()]
+    for key in ("small", "medium"):
+        if any(n.endswith("-" + key) for n in names):
+            return key
+    return None
+
+
 def _load(name: str, progress: Callable[[float, str], None]):
     from faster_whisper import WhisperModel
 

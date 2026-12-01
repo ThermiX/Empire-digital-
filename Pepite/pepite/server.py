@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, config, download, hardware, media, pipeline, soustitres
+from . import __version__, config, download, hardware, idee, media, pipeline, soustitres
 from .jobs import JobManager
 
 log = logging.getLogger("pepite")
@@ -161,8 +161,19 @@ def info(request: Request):
         "dialogue": is_local(request) and (sys.platform.startswith("win") or _has_tk()),
         "sur_pc": is_local(request),
         "urls": urls(),
-        "reglages": config.load_settings(),
+        "reglages": _public_settings(),
+        "cles": {"gemini": bool(config.load_settings().get("gemini_key")),
+                 "pexels": bool(config.load_settings().get("pexels_key"))},
+        "voix": [{"id": k, "nom": v[1], "type": v[2]} for k, v in idee.VOICES.items()],
     }
+
+
+def _public_settings() -> dict:
+    """Les réglages pour la page, sans les clés (elles restent sur le PC)."""
+    s = dict(config.load_settings())
+    for k in ("gemini_key", "pexels_key", "token"):
+        s.pop(k, None)
+    return s
 
 
 def _has_tk() -> bool:
@@ -176,7 +187,9 @@ def _has_tk() -> bool:
 @app.put("/api/reglages")
 async def set_settings(request: Request):
     body = await request.json()
-    return config.save_settings(body if isinstance(body, dict) else {})
+    body = {k: v for k, v in (body if isinstance(body, dict) else {}).items() if k not in ("gemini_key", "pexels_key", "token")}
+    config.save_settings(body)
+    return _public_settings()
 
 
 @app.get("/api/gameplay/{i}")
@@ -277,6 +290,55 @@ async def create_from_link(request: Request):
     if not download.is_url(url):
         raise HTTPException(400, "Ce n'est pas un lien valide. Copie l'adresse complète de la vidéo (https://…).")
     return {"projet": manager().create_url(url, _credit(body), _analyse_params(body))}
+
+
+@app.post("/api/idees")
+async def create_idea(request: Request):
+    """Vidéo d'une idée (ou de ton texte) : voix off, fond animé, sous-titres et montage."""
+    body = await request.json()
+    texte = idee.clean_text(str(body.get("texte") or ""))
+    if len(texte.split()) < 3:
+        raise HTTPException(400, "Écris ton idée ou ton texte d'abord.")
+    if idee.needs_ai(texte) and not config.load_settings().get("gemini_key"):
+        raise HTTPException(400, "Ton texte est court (moins de 40 mots). Pour qu'une simple idée devienne une vidéo, "
+                                 "ajoute ta clé Gemini gratuite avec le bouton « Clé Gemini ». Sinon, écris ton texte "
+                                 "complet de voix off (40 mots ou plus).")
+    voix = body.get("voix") if body.get("voix") in idee.VOICES else "henri"
+    try:
+        duree = int(body.get("duree") or 45)
+    except (TypeError, ValueError):
+        duree = 45
+    duree = duree if duree in idee.DUREES else 45
+    fond = body.get("fond") if body.get("fond") in idee.FONDS else "anime"
+    options = config.clean_clip({**config.load_settings()["clip"], **(body.get("options") or {})})
+    config.save_settings({"clip": options})
+    job = manager().create_idea(texte, {"voix": voix, "duree_visee": duree, "fond": fond}, _credit(body), options)
+    return {"projet": job}
+
+
+@app.post("/api/cles/gemini")
+async def save_gemini_key(request: Request):
+    """Vérifie la clé Gemini avant de l'enregistrer (elle reste sur ce PC, dans settings.json)."""
+    from . import gemini
+
+    body = await request.json()
+    key = str(body.get("cle") or "").strip()
+    if not key:
+        config.save_settings({"gemini_key": "", "gemini_model": ""})
+        return {"ok": True, "message": "Clé Gemini retirée."}
+    ok, info = await _in_thread(gemini.test_key, key)
+    if not ok:
+        raise HTTPException(400, info)
+    config.save_settings({"gemini_key": key, "gemini_model": info})
+    return {"ok": True, "message": "Clé Gemini enregistrée : une simple idée suffit maintenant."}
+
+
+@app.post("/api/cles/pexels")
+async def save_pexels_key(request: Request):
+    body = await request.json()
+    key = str(body.get("cle") or "").strip()
+    config.save_settings({"pexels_key": key})
+    return {"ok": True, "message": "Clé Pexels enregistrée." if key else "Clé Pexels retirée."}
 
 
 @app.post("/api/projets/{jid}/valider")

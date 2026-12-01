@@ -540,3 +540,36 @@ label { cursor: pointer; }
   .quick-lbl { flex-basis: 100%; }
   .quick-note { margin-left: 0; flex-basis: 100%; }
 }
+
+/* onglets « Clips d'une vidéo » / « Vidéo d'une idée » */
+.tabs2 { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line-2); justify-self: start; }
+.tabs2 button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
+.tabs2 button:hover { color: var(--text); }
+.tabs2 button.on { background: var(--accent); color: var(--on-accent); }
+.tabs2 button.on svg.i { color: var(--on-accent); }
+.idea-link { color: var(--muted); text-decoration: none; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
+.idea-link:hover { color: var(--accent); }
+.idea-link svg.i { width: 14px; height: 14px; }
+/* bloc « Vidéo d'une idée » */
+.ideabox { border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); overflow: hidden; }
+.ideabox .in { padding: clamp(20px, 3vw, 32px); display: grid; gap: 12px; }
+.ideabox textarea { min-height: 150px; font-size: 15px; line-height: 1.55; padding: 14px; border-radius: 10px; resize: vertical; }
+.idea-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); font-size: 12.5px; }
+.idea-meta .grow { flex: 1; min-width: 200px; }
+.idea-meta b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.keybtn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-input); border-radius: 999px; padding: 4px 12px; background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer; }
+.keybtn:hover { border-color: var(--accent); }
+.keybtn .ok { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
+.keybtn .ok.on { background: var(--accent); }
+.idea-go { display: flex; justify-content: flex-end; padding: 0 clamp(20px, 3vw, 32px) clamp(20px, 3vw, 24px); }
+.ideabox .quick { border-top: 1px solid var(--line); padding: 14px clamp(20px, 3vw, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; background: rgba(14, 13, 11, .35); }
+/* fenêtre des clés gratuites */
+.modal .box.left { text-align: left; justify-items: stretch; width: min(480px, 100%); }
+.modal .box ol { margin: 0; padding-left: 20px; color: var(--muted); display: grid; gap: 6px; line-height: 1.5; }
+.modal .box ol a { color: var(--accent); }
+.modal .box .row-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .tabs2 { justify-self: stretch; }
+  .tabs2 button { flex: 1; justify-content: center; padding: 0 10px; font-size: 13px; }
+  .idea-go .btn { width: 100%; }
+}

@@ -4,19 +4,19 @@ Repérer automatiquement les meilleurs passages,analyse,must,yes,yes,source 1 ; 
 Format vertical 9:16 prêt pour TikTok,montage,must,yes,yes,captures
 Sous-titres automatiques,montage,must,yes,yes,source 4 ; Pépite : 5 styles animés
 Télécharger la vidéo finie,sortie,must,yes,yes,
-Vidéo à partir d'une idée ou d'une consigne écrite,entrée,must,yes,no,sources 3 4 et captures (onglet idée) ; Kairos l'avait (texte + Gemini) puis retiré
-Voix off générée par IA (synthèse vocale),montage,must,yes,no,sources 1 4 ; crédits de voix sur l'offre payante (source 2)
-Choisir la voix,montage,should,yes,no,captures (pastille voix)
+Vidéo à partir d'une idée ou d'une consigne écrite,entrée,must,yes,yes,"sources 3 4 et captures (onglet idée) ; Kairos l'avait (texte + Gemini) puis retiré ; Pépite : ton texte (40 mots ou plus), ou une simple idée avec la clé Gemini gratuite"
+Voix off générée par IA (synthèse vocale),montage,must,yes,yes,"sources 1 4 ; crédits de voix sur l'offre payante (source 2) ; Pépite : voix Microsoft gratuites (Internet), voix de Windows en secours"
+Choisir la voix,montage,should,yes,yes,"captures (pastille voix) ; Pépite : pastille voix : Henri, Denise, Rémy, Vivienne"
 Choisir la durée de la vidéo,réglages,should,yes,yes,captures (pastille durée) ; Pépite : pastille durée
 Musique de fond,montage,should,yes,partial,source 4 ; Pépite : seulement tes fichiers du dossier musique
-Animations et transitions de caméra automatiques,montage,should,yes,partial,source 3 ; Pépite : zoom sur les mots forts et coupe des blancs mais pas de transitions
+Animations et transitions de caméra automatiques,montage,should,yes,yes,source 3 ; Pépite : vidéo d'une idée : zoom de caméra lent et une transition à chaque scène ; clips : zoom sur les mots forts
 Ajouter ou modifier le texte et les hashtags après la création,édition,should,yes,yes,source 1
 Pastilles de réglages rapides sous le champ,interface,should,yes,yes,captures
-Onglets vidéo ou idée sur l'accueil,interface,should,yes,no,captures
+Onglets vidéo ou idée sur l'accueil,interface,should,yes,yes,captures ; Pépite : onglets Clips d'une vidéo / Vidéo d'une idée
 Champ de lien en haut de l'accueil avec bouton Créer,interface,should,yes,partial,captures ; Pépite : champ de lien dans la section Importer
 Vidéo finie en 2 ou 3 clics,parcours,should,yes,yes,sources 2 5 ; Pépite : choisir la vidéo puis Couper ma vidéo
 Transformer des images en vidéo courte,entrée,could,yes,no,source 3
-Choisir le fond de la vidéo idée,montage,could,yes,no,captures (pastille fond)
+Choisir le fond de la vidéo idée,montage,could,yes,yes,"captures (pastille fond) ; Pépite : fonds animés, ou vidéos d'illustration Pexels (clé gratuite)"
 Compte et connexion,compte,could,yes,skip,choix de Pépite : local et sans compte
 Abonnement et crédits,prix,could,yes,skip,choix de Pépite : gratuit et sans limite
 Importer un fichier vidéo de son PC ou téléphone,entrée,should,no,yes,ajout de Pépite
