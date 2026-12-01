@@ -25,6 +25,7 @@
   --hover: #211E19;
   --line: #2B2721;
   --line-2: #3D362D;
+  --border-input: #716657;  /* bordure des champs : contraste 3:1 minimum (WCAG) */
   --text: #F4EFE6;
   --muted: #9C9385;
   --accent: #F5B921;
@@ -96,17 +97,17 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .btn-danger { color: var(--danger); }
 
 input[type=text], input[type=number], select, textarea {
-  width: 100%; height: 32px; padding: 0 8px; border-radius: var(--r); border: 1px solid var(--line);
+  width: 100%; height: 32px; padding: 0 8px; border-radius: var(--r); border: 1px solid var(--border-input);
   background: var(--bg); color: var(--text); outline: none;
 }
 textarea { height: auto; padding: 8px; resize: vertical; min-height: 64px; line-height: 1.45; }
-input[type=text]:focus, select:focus, textarea:focus { border-color: var(--line-2); }
-input[type=color] { width: 32px; height: 32px; padding: 2px; border-radius: var(--r); border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+input[type=text]:focus, select:focus, textarea:focus { border-color: var(--text); }
+input[type=color] { width: 32px; height: 32px; padding: 2px; border-radius: var(--r); border: 1px solid var(--border-input); background: var(--bg); cursor: pointer; }
 input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--text); cursor: pointer; flex: none; }
 input[type=range] { width: 100%; accent-color: var(--text); height: 16px; margin: 0; }
 label { cursor: pointer; }
 
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; border: 1px solid var(--border-input); border-radius: var(--r); overflow: hidden; }
 .seg button { height: 32px; border: 0; border-right: 1px solid var(--line); background: var(--bg); color: var(--muted); cursor: pointer; padding: 0 8px; font-weight: 500; }
 .seg button:last-child { border-right: 0; }
 .seg button:hover { color: var(--text); background: var(--hover); }
@@ -349,7 +350,7 @@ label { cursor: pointer; }
 .importer > div + div { border-left: 1px solid var(--line); }
 .importer h3 { font-family: var(--display); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; margin: 0; }
 .importer .hint { margin: 0; }
-.drop { border: 1.5px dashed var(--line-2); border-radius: 12px; min-height: 168px; display: grid; place-items: center; text-align: center; gap: 10px; padding: 20px; cursor: pointer; transition: border-color .15s, background .15s; }
+.drop { border: 1.5px dashed var(--border-input); border-radius: 12px; min-height: 168px; display: grid; place-items: center; text-align: center; gap: 10px; padding: 20px; cursor: pointer; transition: border-color .15s, background .15s; }
 .drop:hover, .drop.over { border-color: var(--accent); background: rgba(245, 185, 33, .04); }
 .drop .up { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: rgba(245, 185, 33, .12); color: var(--accent); }
 .drop .up svg.i { width: 20px; height: 20px; }
@@ -528,7 +529,7 @@ label { cursor: pointer; }
 .importer .quick { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 14px clamp(20px, 3vw, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; background: rgba(14, 13, 11, .35); }
 .quick-lbl { color: var(--muted); font-size: 12.5px; font-weight: 500; margin-right: 4px; }
 .quick-note { color: var(--muted); font-size: 12px; margin-left: auto; }
-.chip { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 32px 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-weight: 500; cursor: pointer; transition: border-color .15s, background .15s; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 32px 0 12px; border-radius: 999px; border: 1px solid var(--border-input); background: var(--bg); color: var(--text); font-weight: 500; cursor: pointer; transition: border-color .15s, background .15s; }
 .chip:hover { border-color: var(--accent); background: rgba(245, 185, 33, .05); }
 .chip:focus-within { outline: 2px solid var(--text); outline-offset: 1px; }
 .chip svg.i { color: var(--accent); }

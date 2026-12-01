@@ -1,0 +1,5 @@
+{
+  "avoid": ["Remakeit", "remakeit.io", "Opus Clip", "OpusClip", "opus.pro", "Kairos", "Clipo"],
+  "domains": ["remakeit.io", "opus.pro"],
+  "colors": []
+}
