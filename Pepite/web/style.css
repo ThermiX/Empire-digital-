@@ -523,3 +523,19 @@ label { cursor: pointer; }
 .mphone .split { position: absolute; left: 0; right: 0; height: 2px; background: #F4EFE6; z-index: 2; transform: translateY(-1px); }
 .mphone .credit { position: absolute; z-index: 3; top: 9%; left: 7%; color: rgba(255, 255, 255, .75); font: 600 3.8cqw "Inter", sans-serif; text-shadow: 0 0 2px #000; }
 @keyframes popin { 0% { transform: scale(.8); } 55% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+/* pastilles de réglages rapides, sous l'import */
+.importer .quick { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 14px clamp(20px, 3vw, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; background: rgba(14, 13, 11, .35); }
+.quick-lbl { color: var(--muted); font-size: 12.5px; font-weight: 500; margin-right: 4px; }
+.quick-note { color: var(--muted); font-size: 12px; margin-left: auto; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 32px 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font-weight: 500; cursor: pointer; transition: border-color .15s, background .15s; }
+.chip:hover { border-color: var(--accent); background: rgba(245, 185, 33, .05); }
+.chip:focus-within { outline: 2px solid var(--text); outline-offset: 1px; }
+.chip svg.i { color: var(--accent); }
+.chip select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; height: 100%; width: auto; padding: 0; font: inherit; color: inherit; cursor: pointer; outline: none; }
+.chip select option { background: var(--panel); color: var(--text); }
+.chip::after { content: ""; position: absolute; right: 14px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); pointer-events: none; }
+@media (max-width: 560px) {
+  .quick-lbl { flex-basis: 100%; }
+  .quick-note { margin-left: 0; flex-basis: 100%; }
+}

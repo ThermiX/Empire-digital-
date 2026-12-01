@@ -217,6 +217,7 @@ function renderHome() {
                 <label class="field"><span>Langue</span><select data-a="langue"><option value="auto" ${a.langue === "auto" ? "selected" : ""}>Automatique</option><option value="fr" ${a.langue === "fr" ? "selected" : ""}>Français</option></select></label>
               </div></details>
           </div>
+          ${quickHtml()}
         </div>
       </section></div>
 
@@ -299,7 +300,39 @@ function renderHome() {
   }
 }
 
+/* pastilles de réglages rapides (sous l'import) : format, durée, style des sous-titres */
+const DUREES = [[15, 30, "Courts · 15 à 30 s"], [25, 60, "Moyens · 25 à 60 s"], [45, 90, "Longs · 45 à 90 s"]];
+function quickHtml() {
+  const c = S.info.reglages.clip, a = S.info.reglages.analyse;
+  const opt = (v, label, cur) => `<option value="${v}" ${String(cur) === String(v) ? "selected" : ""}>${label}</option>`;
+  const dur = `${a.duree_min}-${a.duree_max}`;
+  const known = DUREES.some(([x, y]) => `${x}-${y}` === dur);
+  return `<footer class="quick" role="group" aria-label="Réglages rapides">
+    <span class="quick-lbl">Tes clips</span>
+    <label class="chip" title="Format">${icon("phone")}<select data-q="format" aria-label="Format des clips">
+      ${opt("visage", "Plein écran", c.format)}${opt("split", "Split-screen", c.format)}${opt("flou", "Fond flou", c.format)}</select></label>
+    <label class="chip" title="Durée des clips">${icon("clock")}<select data-q="duree" aria-label="Durée des clips">
+      ${DUREES.map(([x, y, l]) => opt(`${x}-${y}`, l, dur)).join("")}${known ? "" : opt(dur, `${a.duree_min} à ${a.duree_max} s`, dur)}</select></label>
+    <label class="chip" title="Style des sous-titres">${icon("captions")}<select data-q="style" aria-label="Style des sous-titres">
+      ${S.info.styles.map((s) => opt(s.id, `Sous-titres ${s.nom}`, c.style)).join("")}</select></label>
+    <span class="quick-note">Tu pourras tout ajuster juste après l'import.</span>
+  </footer>`;
+}
+function bindQuick() {
+  $$("[data-q]").forEach((el) => el.onchange = async () => {
+    const k = el.dataset.q;
+    let body;
+    if (k === "duree") { const [x, y] = el.value.split("-").map(Number); body = { analyse: { duree_min: x, duree_max: y } }; }
+    else body = { clip: { [k]: el.value } };
+    try {
+      const s = await api("PUT", "/api/reglages", body);
+      S.info.reglages.clip = s.clip; S.info.reglages.analyse = s.analyse;
+    } catch (e) { toast(e.message, "err"); }
+  });
+}
+
 function bindHome() {
+  bindQuick();
   $("#pickBtn").onclick = (e) => { e.stopPropagation(); addVideo(); };
   const box = $("#dropBox");
   box.onclick = () => addVideo();
